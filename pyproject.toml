@@ -1,0 +1,20 @@
+[project]
+name = "youtube-smart-viewer"
+version = "0.1.0"
+description = "Cross-platform YouTube downloader and smart streamer with folder categorization"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "flet>=0.25.0",
+    "yt-dlp>=2024.1.0",
+]
+
+[project.optional-dependencies]
+video = ["flet-video"]
+dev = ["pytest"]
+
+[tool.flet]
+org = "com.youtubesmartviewer"
+product = "YouTube Smart Viewer"
+company = "1man Army"
+copyright = "Copyright (C) 2026"

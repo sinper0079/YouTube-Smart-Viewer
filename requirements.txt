@@ -1,0 +1,6 @@
+flet>=0.25.0
+yt-dlp>=2024.1.0
+# Recommended for in-app video player
+flet-video
+# Optional: for better format merging
+# ffmpeg (system install)
