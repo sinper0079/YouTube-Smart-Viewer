@@ -38,21 +38,11 @@ class YTStreamer:
                 # Prefer formats with both video and audio (progressive)
                 progressive = [f for f in formats if f.get("vcodec") != "none" and f.get("acodec") != "none" and f.get("url")]
                 if progressive:
-                    # Sort by quality (height or tbr)
-                    progressive.sort(key=lambda f: f.get("height") or f.get("tbr") or 0, reverse=True)
                     return progressive[0]["url"]
                 # Fallback to any format with URL
-                for f in reversed(formats):
+                for f in formats:
                     if f.get("url"):
                         return f["url"]
-                return None
         except Exception as e:
-            logger.error(f"Failed to get stream URL: {e}")
-            return None
-
-    def get_video_info_for_stream(self, url: str) -> VideoInfo:
-        """Convenience to get info + can be used with stream URL."""
-        ydl_opts = {"quiet": True, "skip_download": True}
-        with YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-            return VideoInfo.from_yt_dlp(info)
+            logger.error(f"Stream URL extraction failed: {e}")
+        return None

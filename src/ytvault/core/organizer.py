@@ -48,8 +48,8 @@ class Organizer:
         cat_path = self.base_path / category
         if not cat_path.exists():
             return []
-        return sorted(cat_path.glob("*.*"), key=lambda p: p.stat().st_mtime, reverse=True)
+        return sorted([p for p in cat_path.iterdir() if p.is_file() and not p.name.startswith(".")], key=lambda p: p.stat().st_mtime, reverse=True)
 
     def get_category_for_channel(self, channel: str) -> str:
-        """Default mapping: channel becomes category."""
-        return "".join(c for c in channel if c.isalnum() or c in " -_").strip() or "Uncategorized"
+        """Default category name from channel."""
+        return "".join(c for c in channel if c.isalnum() or c in " -_").strip() or "Unknown"
