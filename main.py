@@ -1,5 +1,5 @@
 """
-YouTube Smart Viewer entry point.
+YTVault entry point.
 Run with: python main.py
 Or: flet run main.py
 For Android build: flet build apk

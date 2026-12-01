@@ -1,4 +1,4 @@
-# YouTube Smart Viewer
+# YTVault - YouTube Downloader & Streamer
 
 Cross-platform application (PC + Android) to download YouTube videos, stream them in real-time, and organize into categorized folders.
 
@@ -14,14 +14,89 @@ Built with **Python + Flet** (one codebase for Windows/macOS/Linux/Android) and 
 
 ## Architecture
 
-See `docs/architecture.md`
+```
+ytvault/
+├── main.py                 # Entry point
+├── src/ytvault/
+│   ├── config.py           # Settings (base path, etc.)
+│   ├── core/
+│   │   ├── models.py       # VideoInfo, DownloadProgress
+│   │   ├── downloader.py   # YTDownloader (yt-dlp wrapper)
+│   │   ├── streamer.py     # Get stream URLs
+│   │   └── organizer.py    # Folder & category management
+│   └── ui/
+│       └── app.py          # Flet UI
+├── tests/
+├── docs/
+└── requirements.txt
+```
+
+**Design principles:**
+- Core logic independent of UI (easy to swap UI or add CLI)
+- Modular, type-hinted, logging
+- Platform-agnostic download/stream logic
+- Categories persist via JSON + filesystem folders
 
 ## Setup
 
-See `memory-bank/SETUP.md` for detailed setup steps.
+```bash
+# Create virtual environment
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+
+# Install
+pip install -r requirements.txt
+
+# Optional for better video playback
+pip install flet-video
+```
+
+## Run
+
+```bash
+# Desktop
+python main.py
+# or
+flet run main.py
+
+# For web preview
+flet run --web main.py
+```
+
+## Build for Android
+
+1. Install Flet CLI fully: `pip install 'flet[all]'`
+2. Ensure Android SDK/NDK or use Flet's build tools
+3. Run:
+   ```bash
+   flet build apk
+   ```
+4. APK will be in `build/apk/`
+
+**Notes for Android:**
+- yt-dlp works (pure Python)
+- For full video+audio merge, ffmpeg is recommended (Flet/media_kit handles some playback)
+- Private/age-restricted videos may need cookies (extend with `--cookies-from-browser` logic)
+- Storage permissions handled by Flet packaging
+
+## Dependencies
+
+- flet >= 0.25
+- yt-dlp
+- flet-video (recommended for in-app player)
+
+## Extending
+
+- Add playlist support in `downloader.py`
+- Implement cookies / login for restricted content
+- Add search or subscription features
+- Integrate Whisper for auto-transcripts (from previous discussion)
+- Custom quality selector based on available formats
 
 ## License
 
-MIT
+MIT (you can change)
+
+---
 
 **免責聲明**: 只下載你有權限的內容。尊重 YouTube 服務條款。

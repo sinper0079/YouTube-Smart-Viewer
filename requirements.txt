@@ -2,5 +2,10 @@ flet>=0.25.0
 yt-dlp>=2024.1.0
 # Recommended for in-app video player
 flet-video
-# Optional: for better format merging
-# ffmpeg (system install)
+# Dubbing pipeline
+faster-whisper>=1.0.0
+openai>=1.0.0
+edge-tts>=6.1.0
+# Optional but recommended for GPU
+# torch (install separately according to CUDA)
+# ffmpeg (system install, for next muxing step)
