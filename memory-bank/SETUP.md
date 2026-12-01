@@ -41,7 +41,7 @@ pip install flet-video   # 推薦，用於內建播放器
 
 # Dubbing (STT) - 可選但推薦
 pip install faster-whisper
-# 如果有 NVIDIA GPU，另外裝對應 CUDA 版本嘅 torch
+# 如果有 NVIDIA GPU，另外裝對應 CUDA 版本嘋 torch
 ```
 
 ### 4. 執行 (Desktop)
@@ -59,7 +59,7 @@ pip install 'flet[all]'
 flet build apk
 ```
 
-APK 會喔 `build/apk/` 出嚟。
+APK 會喺 `build/apk/` 出嚓。
 
 ## 主要功能
 
@@ -71,7 +71,7 @@ APK 會喔 `build/apk/` 出嚟。
 
 ## 注意
 
-- 只下載你有權限嘅內容
+- 只下載你有權限嘋內容
 - 私人片可能需要 cookies 支援（之後可擴展）
 - Dubbing 需要額外依賴（faster-whisper），Android 上 Whisper 會比較慢
 - 詳見 README.md 同 docs/architecture.md
