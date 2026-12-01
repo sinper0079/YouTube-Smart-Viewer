@@ -1,5 +1,5 @@
 """
-Flet-based UI for YouTube Smart Viewer.
+Flet-based UI for YTVault.
 Cross-platform: Desktop (Windows/macOS/Linux) and Android.
 """
 
@@ -10,7 +10,7 @@ import threading
 from typing import Optional
 
 from ytvault.config import Config
-from ytvault.core import YTDownloader, YTStreamer, Organizer, VideoInfo
+from ytvault.core import YTDownloader, YTStreamer, Organizer, VideoInfo, Dubber, DubbingConfig
 
 logger = logging.getLogger(__name__)
 
@@ -25,12 +25,13 @@ class YTVaultApp:
         )
         self.streamer = YTStreamer()
         self.organizer = Organizer(self.config.base_download_path)
+        self.dubber = Dubber(self.downloader, progress_callback=self._on_dub_progress)
 
-        self.page.title = "YouTube Smart Viewer"
+        self.page.title = "YTVault - YouTube Downloader & Streamer"
         self.page.theme_mode = ft.ThemeMode.SYSTEM
         self.page.padding = 20
-        self.page.window.width = 900
-        self.page.window.height = 700
+        self.page.window.width = 960
+        self.page.window.height = 800
 
         self.url_field = ft.TextField(
             label="YouTube URL",
@@ -60,13 +61,44 @@ class YTVaultApp:
         self.video_player: Optional[ft.Video] = None
         self.current_info: Optional[VideoInfo] = None
 
+        # Dubbing controls
+        self.target_lang_dropdown = ft.Dropdown(
+            label="目標語言",
+            options=[
+                ft.dropdown.Option("en", "English"),
+                ft.dropdown.Option("zh-HK", "廣東話"),
+                ft.dropdown.Option("zh-CN", "普通話"),
+                ft.dropdown.Option("ja", "日本語"),
+                ft.dropdown.Option("ko", "한국어"),
+            ],
+            value="en",
+            width=160,
+        )
+        self.tts_voice_field = ft.TextField(
+            label="TTS Voice",
+            value="en-US-AriaNeural",
+            width=200,
+        )
+        self.llm_url_field = ft.TextField(
+            label="LLM Base URL",
+            value="http://localhost:1234/v1",
+            expand=True,
+        )
+        self.llm_model_field = ft.TextField(
+            label="LLM Model",
+            value="qwen2.5-7b-instruct",
+            width=220,
+        )
+        self.dub_progress_bar = ft.ProgressBar(value=0, visible=False)
+        self.dub_status_text = ft.Text("")
+
         self._build_ui()
         self._refresh_categories()
 
     def _build_ui(self):
         self.page.add(
-            ft.Text("YouTube Smart Viewer", size=28, weight=ft.FontWeight.BOLD),
-            ft.Text("下載 + 即時串流 YouTube 影片，分類儲存到指定資料夾", size=14, color=ft.colors.GREY),
+            ft.Text("YTVault", size=28, weight=ft.FontWeight.BOLD),
+            ft.Text("下載 + 即時串流 + 配音 YouTube 影片", size=14, color=ft.colors.GREY),
             ft.Divider(),
             ft.Row([self.url_field, ft.ElevatedButton("取得資訊", on_click=self._on_fetch_info)]),
             self.info_text,
@@ -82,9 +114,64 @@ class YTVaultApp:
             self.progress_bar,
             self.status_text,
             ft.Divider(),
+            ft.Text("配音 (Dubbing)", size=18, weight=ft.FontWeight.BOLD),
+            ft.Row([
+                self.target_lang_dropdown,
+                self.tts_voice_field,
+            ]),
+            ft.Row([
+                self.llm_url_field,
+                self.llm_model_field,
+            ]),
+            ft.ElevatedButton("開始配音", icon=ft.icons.RECORD_VOICE_OVER, on_click=self._on_dub),
+            self.dub_progress_bar,
+            self.dub_status_text,
+            ft.Divider(),
             ft.Text("已儲存的影片", size=18, weight=ft.FontWeight.BOLD),
             self._build_library_view(),
         )
+
+    def _on_dub_progress(self, message: str, percent: float):
+        self.dub_status_text.value = message
+        self.dub_progress_bar.value = percent / 100.0
+        self.page.update()
+
+    def _on_dub(self, e):
+        url = self.url_field.value.strip()
+        if not url:
+            self.dub_status_text.value = "請先輸入 URL"
+            self.page.update()
+            return
+
+        config = DubbingConfig(
+            source_language="auto",
+            target_language=self.target_lang_dropdown.value or "en",
+            llm_base_url=self.llm_url_field.value.strip() or "http://localhost:1234/v1",
+            llm_model=self.llm_model_field.value.strip() or "qwen2.5-7b-instruct",
+            tts_voice=self.tts_voice_field.value.strip() or "en-US-AriaNeural",
+            whisper_model="base",
+            output_dir=self.config.base_download_path / "Dubbing",
+        )
+
+        self.dub_progress_bar.visible = True
+        self.dub_progress_bar.value = 0
+        self.dub_status_text.value = "開始配音流程..."
+        self.page.update()
+
+        def task():
+            try:
+                result = self.dubber.run_full_dub(url, config)
+                if result.status == "audio_ready":
+                    self.dub_status_text.value = f"配音完成！音軌同 SRT 已儲存到: {config.output_dir}"
+                else:
+                    self.dub_status_text.value = f"配音失敗: {result.error or result.status}"
+            except Exception as ex:
+                self.dub_status_text.value = f"配音錯誤: {ex}"
+            finally:
+                self.dub_progress_bar.visible = False
+                self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
 
     def _build_library_view(self) -> ft.Column:
         self.library_list = ft.ListView(expand=True, spacing=5)
@@ -101,7 +188,7 @@ class YTVaultApp:
     def _refresh_library(self):
         self.library_list.controls.clear()
         cat = self.category_dropdown.value or "Uncategorized"
-        for path in self.organizer.list_videos_in_category(cat)[:20]:  # limit
+        for path in self.organizer.list_videos_in_category(cat)[:20]:
             self.library_list.controls.append(
                 ft.ListTile(
                     title=ft.Text(path.name, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
@@ -125,7 +212,6 @@ class YTVaultApp:
                 info = self.downloader.get_video_info(url)
                 self.current_info = info
                 self.info_text.value = f"標題: {info.title}\n頻道: {info.channel}\n時長: {info.duration or 'N/A'} 秒"
-                # Suggest category by channel
                 suggested = self.organizer.get_category_for_channel(info.channel)
                 if suggested not in [o.key for o in self.category_dropdown.options]:
                     self.organizer.add_category(suggested)
@@ -178,7 +264,6 @@ class YTVaultApp:
                     self.status_text.value = "無法取得串流 URL"
                     self.page.update()
                     return
-                # Open a dialog or new view with video player
                 self._show_player(stream_url, self.current_info.title if self.current_info else "Streaming")
                 self.status_text.value = "串流已開始"
             except Exception as ex:
@@ -188,7 +273,6 @@ class YTVaultApp:
         threading.Thread(target=task, daemon=True).start()
 
     def _show_player(self, stream_url: str, title: str):
-        # Use flet-video if available; fallback message
         try:
             from flet_video import Video, VideoMedia
             video = Video(
@@ -204,15 +288,12 @@ class YTVaultApp:
             self.page.open(dlg)
         except ImportError:
             self.status_text.value = "請安裝 flet-video 以支援串流播放: pip install flet-video"
-            # Fallback: show the URL
             self.page.snack_bar = ft.SnackBar(ft.Text(f"串流 URL: {stream_url[:80]}..."))
             self.page.snack_bar.open = True
         self.page.update()
 
     def _play_local(self, path: Path):
-        # For local files, can use file:// or system player; simple open for now
         self.status_text.value = f"本地檔案: {path}"
-        # On desktop, could use webbrowser or subprocess to open
         import webbrowser
         try:
             webbrowser.open(path.as_uri())
@@ -251,8 +332,8 @@ class YTVaultApp:
 
 
 def main(page: ft.Page):
-    logging.basicConfig(level=logging.INFO)
-    app = YTVaultApp(page)
+    """Flet entry point."""
+    YTVaultApp(page)
 
 
 if __name__ == "__main__":
