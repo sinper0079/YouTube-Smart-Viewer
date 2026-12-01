@@ -6,6 +6,8 @@ flet-video
 faster-whisper>=1.0.0
 openai>=1.0.0
 edge-tts>=6.1.0
-# Optional but recommended for GPU
+# Optional advanced features
+# demucs (for BGM separation)
+# qwen-tts (recommended for voice cloning, Apache-2.0, 3s clone, 10 languages)
 # torch (install separately according to CUDA)
-# ffmpeg (system install, for next muxing step)
+# ffmpeg (system install, required for muxing and subtitle burn-in)
