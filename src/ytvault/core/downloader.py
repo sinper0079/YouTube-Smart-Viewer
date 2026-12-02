@@ -4,7 +4,7 @@ YouTube downloader service using yt-dlp.
 
 import logging
 from pathlib import Path
-from typing import Optional, Callable, Dict, Any
+from typing import Callable, Optional, Dict, Any, List
 from yt_dlp import YoutubeDL
 
 from .models import VideoInfo, DownloadProgress
@@ -13,21 +13,30 @@ logger = logging.getLogger(__name__)
 
 
 class YTDownloader:
+    """Handles downloading videos with yt-dlp, supporting categorization."""
+
     def __init__(
         self,
         base_download_path: Path,
         progress_callback: Optional[Callable[[DownloadProgress], None]] = None,
+        cookiefile: Optional[Path] = None,
     ):
         self.base_download_path = Path(base_download_path)
         self.base_download_path.mkdir(parents=True, exist_ok=True)
         self.progress_callback = progress_callback
+        self.cookiefile = cookiefile
 
     def get_video_info(self, url: str) -> VideoInfo:
-        """Extract video metadata without downloading."""
-        ydl_opts = {"quiet": True, "no_warnings": True, "extract_flat": False}
+        """Extract metadata without downloading."""
+        ydl_opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "extract_flat": False,
+            "skip_download": True,
+        }
         with YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
-            return VideoInfo.from_ydl_info(info)
+            return VideoInfo.from_yt_dlp(info)
 
     def download(
         self,
@@ -66,6 +75,8 @@ class YTDownloader:
             "format": "bestaudio/best" if audio_only else quality,
             "noplaylist": not is_playlist,
         }
+        if self.cookiefile and self.cookiefile.exists():
+            ydl_opts["cookiefile"] = str(self.cookiefile)
 
         if audio_only:
             ydl_opts["postprocessors"] = [{
