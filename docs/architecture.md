@@ -1,22 +1,90 @@
-# Architecture
+# Architecture Overview
 
-## Overview
+## Layers
 
-YTVault follows a clean modular structure:
+1. **UI Layer** (`ui/app.py`)
+   - Flet controls (desktop + Android)
+   - Non-blocking via threading
+   - Progress callbacks from core services
 
-- **Core** (`src/ytvault/core/`): Business logic, independent of UI
-- **UI** (`src/ytvault/ui/`): Flet presentation layer
-- **Config**: Persistent settings
+2. **Core Domain** (`core/`)
+   - Pure business logic (no Flet dependency)
+   - Easy to unit test / reuse
+
+3. **Infrastructure**
+   - yt-dlp (download / info / playlist / cookies)
+   - faster-whisper (STT)
+   - OpenAI-compatible LLM (translation)
+   - Edge-TTS / Qwen3-TTS (TTS + voice clone)
+   - FFmpeg (alignment, mux, BGM mix, subtitle burn-in)
+   - Demucs (optional BGM separation)
+   - JSON config persistence
+
+## Core Modules
+
+| Module | Responsibility |
+|--------|----------------|
+| `downloader.py` | yt-dlp download, playlist, cookies, progress |
+| `streamer.py` | Get streamable URL |
+| `organizer.py` | Category folders, auto-assign by channel |
+| `dubber.py` | Full dubbing pipeline (STT → Translate → TTS → Align → Mux → Burn) |
+| `queue_manager.py` | Sequential download queue |
+| `dub_models.py` | Dataclasses: TranscriptSegment, DubbingConfig, DubbingResult |
+| `models.py` | VideoInfo, DownloadProgress |
+| `config.py` | Persistent settings (LLM URL, TTS engine, cookies path) |
 
 ## Data Flow
 
-1. User pastes URL in UI
-2. Downloader/Streamer extracts info via yt-dlp
-3. Organizer determines target folder
-4. Progress updates flow back to UI via callbacks
+### Download / Stream
+```
+User pastes URL
+    ↓
+UI → YTDownloader.get_video_info() → VideoInfo
+    ↓
+UI suggests category (by channel)
+    ↓
+Download: YTDownloader.download() → Organizer folders
+Stream: YTStreamer.get_stream_url() → flet-video
+Queue: DownloadQueue → sequential downloads
+```
+
+### Dubbing Pipeline
+```
+URL
+    ↓
+extract_audio (yt-dlp)
+    ↓
+transcribe (faster-whisper)
+    ↓
+translate (OpenAI-compatible LLM)
+    ↓
+synthesize_tts (Edge-TTS or Qwen3-TTS voice clone)
+    ↓
+build_aligned_audio (FFmpeg adelay + amix)
+    ↓
+[optional] separate_bgm (Demucs) + mix
+    ↓
+mux_video_with_audio
+    ↓
+[optional] burn_subtitles (FFmpeg subtitles filter)
+    ↓
+export_srt
+```
 
 ## Extensibility
 
-- Add new services under `core/`
-- Swap UI without touching core
-- Categories stored as folders + JSON metadata
+- New TTS engines: implement behind `tts_engine` flag in `Dubber`
+- New extractors: subclass or strategy in downloader
+- Queue priorities / pause: extend `DownloadQueue`
+- Persist history: add SQLite layer later
+- Android: Flet builds APK; heavy models (Whisper/Demucs/Qwen3) recommended on desktop only
+
+## Best Practices
+
+- src layout
+- Dataclasses + type hints
+- Dependency injection (pass downloader, callbacks)
+- Optional features behind flags (mux, BGM, burn, voice clone)
+- Config persistence
+- Logging + progress callbacks
+- Cross-platform pathlib
