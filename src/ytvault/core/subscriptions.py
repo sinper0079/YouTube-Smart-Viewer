@@ -18,17 +18,24 @@ class SubscriptionManager:
         self.path = config_path or Path.home() / ".ytvault" / "subscriptions.json"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.subscriptions: List[Dict] = self._load()
+        self._recent = []
 
     def _load(self) -> List[Dict]:
         if self.path.exists():
             try:
-                return json.loads(self.path.read_text(encoding="utf-8"))
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    return data
+                if isinstance(data, dict):
+                    self._recent = data.get("recent", [])
+                    return data.get("subscriptions", [])
             except Exception:
                 return []
         return []
 
     def _save(self):
-        self.path.write_text(json.dumps(self.subscriptions, indent=2, ensure_ascii=False), encoding="utf-8")
+        data = {"subscriptions": self.subscriptions, "recent": getattr(self, "_recent", [])}
+        self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
     def add(self, channel_url: str, channel_name: str = "") -> bool:
         if any(s["url"] == channel_url for s in self.subscriptions):
@@ -70,6 +77,15 @@ class SubscriptionManager:
 
     def get_pending(self) -> List[Dict]:
         return [s for s in self.subscriptions if s.get("auto_download")]
+
+    def add_recent(self, url: str, title: str = ""):
+        recent = getattr(self, "_recent", [])
+        recent = [{"url": url, "title": title}] + [r for r in recent if r.get("url") != url]
+        self._recent = recent[:10]
+        self._save()
+
+    def get_recent(self) -> list:
+        return getattr(self, "_recent", [])
 
     def check_new_videos(self, downloader, notifier, limit: int = 3) -> list:
         from yt_dlp import YoutubeDL
