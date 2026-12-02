@@ -9,6 +9,10 @@ from .models import VideoInfo, DownloadProgress
 from .dub_models import TranscriptSegment, DubbingConfig, DubbingResult
 from .dubber import Dubber
 from .queue_manager import DownloadQueue
+from .settings import UserSettings
+from .format_catalog import FormatOption, PRESETS, get_format
+from .library import LibraryManager
+from .subscriptions import SubscriptionManager
 
 __all__ = [
     "YTDownloader",
@@ -21,4 +25,10 @@ __all__ = [
     "DubbingResult",
     "Dubber",
     "DownloadQueue",
+    "UserSettings",
+    "FormatOption",
+    "PRESETS",
+    "get_format",
+    "LibraryManager",
+    "SubscriptionManager",
 ]
