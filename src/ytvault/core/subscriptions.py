@@ -87,6 +87,10 @@ class SubscriptionManager:
     def get_recent(self) -> list:
         return getattr(self, "_recent", [])
 
+    def clear_recent(self):
+        self._recent = []
+        self._save()
+
     def check_new_videos(self, downloader, notifier, limit: int = 3) -> list:
         from yt_dlp import YoutubeDL
         new_items = []
