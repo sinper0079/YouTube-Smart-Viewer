@@ -16,6 +16,7 @@ class DownloadQueue:
         self.downloader = downloader
         self.on_progress = on_progress
         self.queue: List[str] = []
+        self.history: List[dict] = []  # {"url": str, "status": str, "error": str}
         self.running = False
         self.current: Optional[str] = None
 
@@ -39,7 +40,18 @@ class DownloadQueue:
         self._process(category, quality)
 
     def stop(self) -> None:
+        """Stop the current queue processing."""
         self.running = False
+        if self.on_progress:
+            self.on_progress("佇列已停止", 0)
+
+    def retry_failed(self, category: str = "Uncategorized", quality: str = "best") -> None:
+        """Re-add all failed items from history to the queue."""
+        failed = [h["url"] for h in self.history if h.get("status") == "failed"]
+        for url in failed:
+            self.add(url)
+        if failed:
+            self.start(category, quality)
 
     def _process(self, category: str, quality: str) -> None:
         import threading
@@ -52,10 +64,12 @@ class DownloadQueue:
                     self.on_progress(f"正在下載: {url[:50]}...", 0)
                 try:
                     self.downloader.download(url, category=category, quality=quality)
+                    self.history.append({"url": url, "status": "success", "error": None})
                     if self.on_progress:
                         self.on_progress(f"完成: {url[:40]}", 100)
                 except Exception as e:
                     logger.error(f"Queue item failed: {e}")
+                    self.history.append({"url": url, "status": "failed", "error": str(e)})
                     if self.on_progress:
                         self.on_progress(f"失敗: {e}", 0)
             self.running = False
