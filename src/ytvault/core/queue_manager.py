@@ -5,20 +5,37 @@ Download queue manager.
 from typing import List, Optional, Callable
 from pathlib import Path
 import logging
+import json
 
 logger = logging.getLogger(__name__)
 
 
 class DownloadQueue:
-    """Simple sequential download queue."""
+    """Simple sequential download queue with persistent history."""
 
-    def __init__(self, downloader, on_progress: Optional[Callable] = None):
+    def __init__(self, downloader, on_progress: Optional[Callable] = None, history_path: Optional[Path] = None):
         self.downloader = downloader
         self.on_progress = on_progress
         self.queue: List[str] = []
-        self.history: List[dict] = []  # {"url": str, "status": str, "error": str}
+        self.history: List[dict] = []
         self.running = False
         self.current: Optional[str] = None
+        self.history_path = history_path or Path.home() / ".ytvault" / "history.json"
+        self.history_path.parent.mkdir(parents=True, exist_ok=True)
+        self._load_history()
+
+    def _load_history(self):
+        if self.history_path.exists():
+            try:
+                self.history = json.loads(self.history_path.read_text(encoding="utf-8"))
+            except Exception:
+                self.history = []
+
+    def _save_history(self):
+        try:
+            self.history_path.write_text(json.dumps(self.history[-200:], indent=2), encoding="utf-8")
+        except Exception as e:
+            logger.error(f"Failed to save history: {e}")
 
     def add(self, url: str) -> None:
         if url and url not in self.queue:
@@ -40,13 +57,11 @@ class DownloadQueue:
         self._process(category, quality)
 
     def stop(self) -> None:
-        """Stop the current queue processing."""
         self.running = False
         if self.on_progress:
             self.on_progress("佇列已停止", 0)
 
     def retry_failed(self, category: str = "Uncategorized", quality: str = "best") -> None:
-        """Re-add all failed items from history to the queue."""
         failed = [h["url"] for h in self.history if h.get("status") == "failed"]
         for url in failed:
             self.add(url)
@@ -65,11 +80,13 @@ class DownloadQueue:
                 try:
                     self.downloader.download(url, category=category, quality=quality)
                     self.history.append({"url": url, "status": "success", "error": None})
+                    self._save_history()
                     if self.on_progress:
                         self.on_progress(f"完成: {url[:40]}", 100)
                 except Exception as e:
                     logger.error(f"Queue item failed: {e}")
                     self.history.append({"url": url, "status": "failed", "error": str(e)})
+                    self._save_history()
                     if self.on_progress:
                         self.on_progress(f"失敗: {e}", 0)
             self.running = False
