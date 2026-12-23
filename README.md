@@ -100,3 +100,50 @@ MIT (you can change)
 ---
 
 **免責聲明**: 只下載你有權限的內容。尊重 YouTube 服務條款。
+
+## MCP Server (for other LLMs)
+
+Other LLMs such as nanobot can control downloads via the MCP server.
+
+Install:
+```
+pip install mcp
+```
+
+Run:
+```
+python -m ytvault.mcp.server
+```
+
+Or set a default save path:
+```
+set YTVAULT_DOWNLOAD_PATH=E:\YT_Downloader
+python -m ytvault.mcp.server
+```
+
+### Tools
+
+| Tool | Description |
+|------|-------------|
+| `get_video_info` | Title, duration, uploader |
+| `list_formats` | Available resolutions / codecs |
+| `download_video` | Download with quality + save_path + category |
+| `download_subtitles` | Subtitles only, language selectable |
+| `set_default_save_path` | Change where files are saved |
+| `list_downloaded` | List files in the download folder |
+
+### Example nanobot / Claude Desktop config
+
+```json
+{
+  "mcpServers": {
+    "ytvault": {
+      "command": "python",
+      "args": ["-m", "ytvault.mcp.server"],
+      "env": {
+        "YTVAULT_DOWNLOAD_PATH": "E:\\YT_Downloader"
+      }
+    }
+  }
+}
+```

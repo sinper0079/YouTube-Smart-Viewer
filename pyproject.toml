@@ -12,6 +12,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest"]
 video = ["flet-video"]
+mcp = ["mcp>=1.0.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

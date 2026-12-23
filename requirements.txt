@@ -11,4 +11,5 @@ edge-tts>=6.1.0
 # demucs (for BGM separation)
 # qwen-tts (recommended for voice cloning, Apache-2.0, 3s clone, 10 languages)
 # torch (install separately according to CUDA)
-# ffmpeg (system install, required for muxing and subtitle burn-in)
+# MCP server so other LLMs (nanobot, etc.) can control downloads
+mcp>=1.0.0
