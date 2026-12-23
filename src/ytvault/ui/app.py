@@ -496,7 +496,14 @@ class YTVaultApp:
             video = state.get("video")
             if video is not None and hasattr(video, "pause"):
                 try:
-                    video.pause()
+                    result = video.pause()
+                    # Flet Video.pause may return a coroutine; schedule it if so
+                    if hasattr(result, "__await__"):
+                        import asyncio
+                        try:
+                            asyncio.get_event_loop().create_task(result)
+                        except Exception:
+                            pass
                 except Exception:
                     pass
             _close_dialog(self.page, dlg)
@@ -904,7 +911,12 @@ class YTVaultApp:
         url = (self.url_field.value or "").strip()
         if not url:
             return
-        category = self.category_dropdown.value
+        # Always decide category from URL site
+        category = self._suggest_category_for_url(url)
+        if category not in [o.key for o in self.category_dropdown.options]:
+            self.organizer.add_category(category)
+            self._refresh_categories()
+        self.category_dropdown.value = category
         preset, audio_only = self._selected_format()
         is_playlist = bool(self.playlist_switch.value)
         self.progress_bar.visible = True

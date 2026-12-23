@@ -122,13 +122,14 @@ class DownloadQueue:
                     self.on_progress(f"正在下載: {title_short}", 0)
                 try:
                     # Prefer site-based category so YouTube never lands in Bilibili
-                    eff_category = category
+                    # Always decide category from the URL site
                     u = (url or "").lower()
                     if "youtube.com" in u or "youtu.be" in u:
-                        if not eff_category or eff_category.lower() == "bilibili":
-                            eff_category = "YouTube"
+                        eff_category = "YouTube"
                     elif "bilibili.com" in u or "b23.tv" in u:
                         eff_category = "Bilibili"
+                    else:
+                        eff_category = category or "Uncategorized"
                     # Skip if already successfully downloaded
                     already = any(h.get("url") == url and h.get("status") == "success" for h in self.history)
                     if already:
