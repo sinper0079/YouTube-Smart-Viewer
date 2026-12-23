@@ -870,7 +870,13 @@ class YTVaultApp:
                         for lang in prefer + list(bucket.keys()):
                             if lang in seen or lang not in bucket or not bucket[lang]:
                                 continue
-                            label = f"{prefix}{lang}" if prefix else lang
+                            # Prefer the human-readable name from yt-dlp (e.g. "Chinese (Traditional)")
+                            name = None
+                            for fmt in bucket[lang]:
+                                name = fmt.get("name")
+                                if name:
+                                    break
+                            label = f"{prefix}{name}" if name else f"{prefix}{lang}"
                             available_langs.append((lang, label))
                             seen.add(lang)
                     collect(manual)
@@ -913,39 +919,43 @@ class YTVaultApp:
                     if not available_langs:
                         _show_snack(self.page, "呢條片冇可用字幕")
                         return
-                    def pick(lang):
+                    def pick(lang, display):
                         def _do(e):
+                            # Close only the subtitle menu, keep the player open
+                            menu.open = False
                             _close_dialog(self.page, menu)
                             if lang is None:
                                 _rebuild_with_sub(None)
                                 sub_btn.text = "字幕 (關)"
                                 _show_snack(self.page, "已關閉字幕")
                             else:
-                                # Fetch the chosen language (reuse candidate logic by temporarily prioritizing it)
                                 try:
-                                    # Force preferred language by building a temporary subs dict
                                     forced = {"manual": {lang: (subs.get("manual") or {}).get(lang, [])},
                                               "auto": {lang: (subs.get("auto") or {}).get(lang, [])}}
                                     fetched = _fetch_playback_subtitle(forced, url + "|" + lang, url=url, downloader=self.downloader)
                                     if fetched:
                                         path, got_lang = fetched
-                                        _rebuild_with_sub(path, got_lang)
-                                        sub_btn.text = f"字幕 ({got_lang})"
-                                        _show_snack(self.page, f"字幕: {got_lang}")
+                                        _rebuild_with_sub(path, display)
+                                        sub_btn.text = f"字幕 ({display})"
+                                        _show_snack(self.page, f"字幕: {display}")
                                     else:
-                                        _show_snack(self.page, f"無法載入 {lang} 字幕")
+                                        _show_snack(self.page, f"無法載入 {display} 字幕")
                                 except Exception as ex:
                                     _show_snack(self.page, f"字幕載入失敗: {ex}")
                             self.page.update()
                         return _do
-                    items = [ft.TextButton("關閉字幕", on_click=pick(None))]
+                    items = [ft.TextButton("關閉字幕", on_click=pick(None, "關"))]
                     for lang, label in available_langs:
-                        items.append(ft.TextButton(label, on_click=pick(lang)))
+                        items.append(ft.TextButton(label, on_click=pick(lang, label)))
                     menu = ft.AlertDialog(
+                        modal=True,
                         title=ft.Text("選擇字幕"),
                         content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=300),
                     )
-                    _open_dialog(self.page, menu)
+                    # Classic open so it stays until a choice
+                    menu.open = True
+                    self.page.dialog = menu
+                    self.page.update()
 
                 sub_btn.on_click = _open_sub_menu
                 if current_sub_lang:
@@ -973,10 +983,13 @@ class YTVaultApp:
                         return _do
                     items = [ft.TextButton(f"{h}p", on_click=pick(h)) for h in options]
                     qmenu = ft.AlertDialog(
+                        modal=True,
                         title=ft.Text("選擇解像度"),
                         content=ft.Column(items, tight=True),
                     )
-                    _open_dialog(self.page, qmenu)
+                    qmenu.open = True
+                    self.page.dialog = qmenu
+                    self.page.update()
 
                 quality_btn.on_click = _open_quality_menu
                 quality_btn.text = f"{current_height['h']}p"
