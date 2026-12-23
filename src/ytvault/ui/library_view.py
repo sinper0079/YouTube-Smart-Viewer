@@ -7,6 +7,10 @@ import flet as ft
 from pathlib import Path
 from typing import Callable, List
 
+# Image fit enum differs across Flet versions
+_IMAGE_FIT = getattr(ft, "ImageFit", None) or getattr(ft, "BoxFit", None)
+_FIT_COVER = getattr(_IMAGE_FIT, "COVER", None) if _IMAGE_FIT else None
+
 # Works on both Flet 0.x (ft.icons) and Flet 1.x (ft.Icons)
 ICONS = ft.Icons if hasattr(ft, "Icons") else ft.icons
 
@@ -28,7 +32,7 @@ def _file_row(p: Path, on_play: Callable, on_delete: Callable) -> ft.Control:
         size_mb = 0.0
     thumb = _thumbnail_url(p)
     leading = (
-        ft.Image(src=thumb, width=120, height=68, fit=ft.ImageFit.COVER, border_radius=6)
+        ft.Image(src=thumb, width=120, height=68, fit=_FIT_COVER, border_radius=6)
         if thumb
         else ft.Icon(ICONS.VIDEO_FILE if hasattr(ICONS, "VIDEO_FILE") else ICONS.MOVIE, size=40)
     )
