@@ -798,12 +798,13 @@ class YTVaultApp:
             self.category_dropdown.value = category
             self.progress_bar.visible = True
             self.progress_bar.value = 0
-            self.status_text.value = f"開始下載 ({preset.label})..."
-            self.home_dl_status.value = f"開始下載 · {preset.label} · {category or '未分類'}"
+            vid_title = self._title_for(url, title)
+            self.status_text.value = f"開始下載 ({preset.label}) · {vid_title[:40]}"
+            self.home_dl_status.value = f"開始下載 · {preset.label} · {vid_title[:50]}"
             self.home_dl_status.visible = True
             self.home_dl_bar.value = 0
             self.home_dl_bar.visible = True
-            _show_snack(self.page, f"已開始下載 {preset.label}")
+            _show_snack(self.page, f"已開始下載 {vid_title[:40]}")
             self.page.update()
 
             def task():
@@ -816,13 +817,20 @@ class YTVaultApp:
                         is_playlist=bool(self.playlist_switch.value),
                         format_id=preset.id,
                     )
-                    self.status_text.value = f"下載完成: {result_path.name}"
-                    self._remember_url(url, title)
+                    done_title = result_path.stem
+                    if "[" in done_title:
+                        done_title = done_title[:done_title.rfind("[")].strip() or done_title
+                    self.status_text.value = f"下載完成: {done_title}"
+                    self.home_dl_status.value = f"下載完成 · {done_title[:50]}"
+                    self.home_dl_status.visible = True
+                    self._remember_url(url, done_title)
+                    self._record_download(url, "success", done_title)
                     self._refresh_library()
                 except Exception as ex:
                     self.status_text.value = f"下載失敗: {ex}"
                     self.home_dl_status.value = f"下載失敗: {ex}"
                     self.home_dl_status.visible = True
+                    self._record_download(url, "failed", vid_title, str(ex))
                 finally:
                     self.progress_bar.visible = False
                     self.page.update()
@@ -1540,7 +1548,18 @@ class YTVaultApp:
         self.page.dialog = dlg
         self.page.update()
 
-    def _on_download(self, e):
+    def _record_download(self, url: str, status: str, title: str = "", error: str = None):
+        """Append a direct download to history and refresh the queue page."""
+        entry = {"url": url, "status": status, "title": title or url, "error": error}
+        with self.queue._lock:
+            self.queue.history.append(entry)
+        self.queue._save_history()
+        self._refresh_queue()
+
+    def _title_for(self, url: str, fallback: str = "") -> str:
+        if self.current_info and getattr(self.current_info, "title", None):
+            return self.current_info.title
+        return fallback or url
         url = (self.url_field.value or "").strip()
         if not url:
             return
@@ -1554,14 +1573,15 @@ class YTVaultApp:
                 self._refresh_categories()
             self.category_dropdown.value = category
             is_playlist = bool(self.playlist_switch.value)
+            vid_title = self._title_for(url)
             self.progress_bar.visible = True
             self.progress_bar.value = 0
-            self.status_text.value = f"開始下載 ({preset.label})..."
-            self.home_dl_status.value = f"開始下載 · {preset.label} · {category or '未分類'} · {url[:40]}"
+            self.status_text.value = f"開始下載 ({preset.label}) · {vid_title[:40]}"
+            self.home_dl_status.value = f"開始下載 · {preset.label} · {vid_title[:50]}"
             self.home_dl_status.visible = True
             self.home_dl_bar.value = 0
             self.home_dl_bar.visible = True
-            _show_snack(self.page, f"已開始下載 {preset.label}")
+            _show_snack(self.page, f"已開始下載 {vid_title[:40]}")
             self.page.update()
 
             def task():
@@ -1574,13 +1594,20 @@ class YTVaultApp:
                         is_playlist=is_playlist,
                         format_id=preset.id,
                     )
-                    self.status_text.value = f"下載完成: {result_path.name}"
-                    self._remember_url(url, self.current_info.title if self.current_info else "")
+                    done_title = result_path.stem
+                    if "[" in done_title:
+                        done_title = done_title[:done_title.rfind("[")].strip() or done_title
+                    self.status_text.value = f"下載完成: {done_title}"
+                    self.home_dl_status.value = f"下載完成 · {done_title[:50]}"
+                    self.home_dl_status.visible = True
+                    self._remember_url(url, done_title)
+                    self._record_download(url, "success", done_title)
                     self._refresh_library()
                 except Exception as ex:
                     self.status_text.value = f"下載失敗: {ex}"
                     self.home_dl_status.value = f"下載失敗: {ex}"
                     self.home_dl_status.visible = True
+                    self._record_download(url, "failed", vid_title, str(ex))
                 finally:
                     self.progress_bar.visible = False
                     self.page.update()
