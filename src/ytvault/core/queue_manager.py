@@ -110,7 +110,15 @@ class DownloadQueue:
                 if self.on_progress:
                     self.on_progress(f"正在下載: {title_short}", 0)
                 try:
-                    self.downloader.download(url, category=category, quality=quality,
+                    # Prefer site-based category so YouTube never lands in Bilibili
+                    eff_category = category
+                    u = (url or "").lower()
+                    if "youtube.com" in u or "youtu.be" in u:
+                        if not eff_category or eff_category.lower() == "bilibili":
+                            eff_category = "YouTube"
+                    elif "bilibili.com" in u or "b23.tv" in u:
+                        eff_category = "Bilibili"
+                    self.downloader.download(url, category=eff_category, quality=quality,
                                              audio_only=audio_only, is_playlist=is_playlist,
                                              format_id=format_id)
                     with self._lock:

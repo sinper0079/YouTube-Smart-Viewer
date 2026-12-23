@@ -600,6 +600,12 @@ class YTVaultApp:
 
     def _poster_queue(self, item):
         self.url_field.value = item.url
+        suggested = self._suggest_category_for_url(item.url)
+        if suggested not in [o.key for o in self.category_dropdown.options]:
+            self.organizer.add_category(suggested)
+            self._refresh_categories()
+        self.category_dropdown.value = suggested
+        self.page.update()
         self._on_add_queue(None)
 
     def _poster_stream(self, item):
