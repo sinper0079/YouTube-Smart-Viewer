@@ -524,6 +524,12 @@ class YTVaultApp:
 
     def _poster_download(self, item):
         self.url_field.value = item.url
+        # Auto-pick category by site so YouTube never lands in Bilibili folder
+        suggested = self._suggest_category_for_url(item.url)
+        if suggested not in [o.key for o in self.category_dropdown.options]:
+            self.organizer.add_category(suggested)
+            self._refresh_categories()
+        self.category_dropdown.value = suggested
         self.page.update()
         self._on_download(None)
 
@@ -535,6 +541,14 @@ class YTVaultApp:
         """Poster / hero click: play immediately."""
         self.url_field.value = item.url
         self.play_url(item.url, item.title)
+
+    def _suggest_category_for_url(self, url: str) -> str:
+        """Decide storage category from the URL site. Never leave YouTube in Bilibili."""
+        u = (url or "").lower()
+        if "bilibili.com" in u or "b23.tv" in u:
+            return "Bilibili"
+        # YouTube / others: prefer channel name later; default folder is YouTube
+        return "YouTube"
 
     # ------------------------------------------------------- dubbing
     def _on_dub_progress(self, message: str, percent: float):
