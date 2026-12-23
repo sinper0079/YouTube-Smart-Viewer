@@ -81,6 +81,63 @@ class Dubber:
         return out
 
     # ------------------------------------------------------------- pipeline
+    def _load_subtitles_as_segments(self, url: str, work_dir: Path, preferred_langs=None):
+        """Try to download and parse YouTube subtitles into timed segments.
+
+        Prefers creator-uploaded, falls back to auto-generated. Returns empty list on failure
+        so caller can fall back to Whisper.
+        """
+        if self.downloader is None:
+            return []
+        try:
+            files = self.downloader.download_subtitles(
+                url,
+                langs=preferred_langs or ["en.*", "zh.*", ".*-orig"],
+                out_dir=work_dir,
+            )
+        except Exception:
+            return []
+        if not files:
+            return []
+        srt_files = [f for f in files if f.suffix.lower() == ".srt"]
+        target = srt_files[0] if srt_files else files[0]
+        return self._parse_subtitle_file(target)
+
+    def _parse_subtitle_file(self, path: Path):
+        """Very simple SRT/VTT parser to TranscriptSegment list."""
+        try:
+            raw = path.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            return []
+        segments = []
+        raw = raw.replace(",", ".")
+        blocks = [b.strip() for b in raw.split("\n\n") if "-->" in b]
+        for block in blocks:
+            lines = [ln.strip() for ln in block.splitlines() if ln.strip() and not ln.strip().isdigit()]
+            time_line = next((ln for ln in lines if "-->" in ln), None)
+            if not time_line:
+                continue
+            try:
+                start_s, end_s = time_line.split("-->")
+                def to_sec(ts: str) -> float:
+                    ts = ts.strip().split()[0]
+                    parts = ts.split(":")
+                    if len(parts) == 3:
+                        h, m, s = parts
+                        return int(h) * 3600 + int(m) * 60 + float(s)
+                    if len(parts) == 2:
+                        m, s = parts
+                        return int(m) * 60 + float(s)
+                    return float(parts[0])
+                start = to_sec(start_s)
+                end = to_sec(end_s)
+                text = " ".join(ln for ln in lines if "-->" not in ln).strip()
+                if text and end > start:
+                    segments.append(TranscriptSegment(start=start, end=end, text=text))
+            except Exception:
+                continue
+        return segments
+
     def extract_audio(self, url: str, work_dir: Path, want_video: bool = False) -> tuple[Path, Optional[Path], str]:
         """Download best audio (and optionally the video) and return (audio, video, title)."""
         work_dir.mkdir(parents=True, exist_ok=True)
@@ -324,8 +381,14 @@ class Dubber:
             job_dir = out_dir / stem
             job_dir.mkdir(parents=True, exist_ok=True)
 
-            self._progress("語音辨識中 (Whisper)...", 15)
-            segments = self.transcribe(audio, config)
+            # Prefer existing YouTube subtitles (manual > auto), fall back to Whisper
+            self._progress("嘗試載入字幕...", 12)
+            segments = self._load_subtitles_as_segments(url, job_dir)
+            if segments:
+                self._progress(f"已使用字幕 ({len(segments)} 段)", 20)
+            else:
+                self._progress("語音辨識中 (Whisper)...", 15)
+                segments = self.transcribe(audio, config)
             if not segments:
                 raise RuntimeError("語音辨識沒有產生任何文字")
             result.transcript = segments
