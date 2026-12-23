@@ -225,6 +225,8 @@ class YTVaultApp:
                 ft.Row([
                     ELEVATED_BUTTON("查看字幕語言", icon=ICONS.SUBTITLES if hasattr(ICONS, "SUBTITLES") else ICONS.TEXT_FIELDS,
                                     on_click=self._on_list_subs),
+                    ELEVATED_BUTTON("列出格式", icon=ICONS.LIST if hasattr(ICONS, "LIST") else ICONS.INFO,
+                                    on_click=self._on_list_formats),
                     ELEVATED_BUTTON("下載字幕", icon=ICONS.DOWNLOAD, on_click=self._on_download_subs),
                 ], wrap=True),
                 self.sub_status,
@@ -820,6 +822,33 @@ class YTVaultApp:
                 self.status_text.value = "取得資訊失敗"
             self.page.update()
 
+        threading.Thread(target=task, daemon=True).start()
+
+
+    def _on_list_formats(self, e=None):
+        url = (self.url_field.value or "").strip()
+        if not url:
+            self.sub_status.value = "請先輸入 URL"
+            self.page.update()
+            return
+        self.sub_status.value = "正在列出格式..."
+        self.page.update()
+        def task():
+            try:
+                fmts = self.downloader.list_formats(url)
+                lines = [f"{f['id']:6} {str(f['res'] or ''):8} {f['ext'] or '':4} v={f['vcodec'] or '-'} a={f['acodec'] or '-'}" for f in fmts[:40]]
+                text = "\n".join(lines) or "冇格式"
+                def apply():
+                    self.sub_status.value = f"共 {len(fmts)} 個格式（顯示前 40）"
+                    self.info_text.value = text
+                    self.page.update()
+                self.page.run_task(apply) if hasattr(self.page, "run_task") else apply()
+            except Exception as ex:
+                def apply():
+                    self.sub_status.value = f"列出格式失敗: {ex}"
+                    self.page.update()
+                self.page.run_task(apply) if hasattr(self.page, "run_task") else apply()
+        import threading
         threading.Thread(target=task, daemon=True).start()
 
     def _on_list_subs(self, e=None):

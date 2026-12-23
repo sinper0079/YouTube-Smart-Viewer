@@ -175,6 +175,31 @@ class YTDownloader:
         # Re-extract and resume if YouTube throttles the connection hard
         ydl_opts.setdefault("throttledratelimit", 100 * 1024)  # 100 KB/s floor
 
+
+    def list_formats(self, url: str) -> list:
+        """Return available formats for debugging. Each item is a short dict."""
+        ydl_opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+            "js_runtimes": {"deno": {}},
+        }
+        if self.cookiefile and Path(self.cookiefile).exists():
+            ydl_opts["cookiefile"] = str(self.cookiefile)
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False) or {}
+        out = []
+        for f in info.get("formats") or []:
+            out.append({
+                "id": f.get("format_id"),
+                "ext": f.get("ext"),
+                "res": f.get("resolution") or f.get("height"),
+                "vcodec": f.get("vcodec"),
+                "acodec": f.get("acodec"),
+                "note": f.get("format_note"),
+            })
+        return out
+
     def download(
         self,
         url: str,
