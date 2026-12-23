@@ -795,16 +795,16 @@ class YTVaultApp:
             icon=ICONS.HIGH_QUALITY if hasattr(ICONS, "HIGH_QUALITY") else ICONS.SETTINGS,
             tooltip="解像度",
             items=[
-                ft.PopupMenuItem(text="1080p", on_click=lambda e: self._player_set_quality(1080)),
-                ft.PopupMenuItem(text="720p", on_click=lambda e: self._player_set_quality(720)),
-                ft.PopupMenuItem(text="480p", on_click=lambda e: self._player_set_quality(480)),
-                ft.PopupMenuItem(text="360p", on_click=lambda e: self._player_set_quality(360)),
+                ft.PopupMenuItem(content=ft.Text("1080p"), on_click=lambda e: self._player_set_quality(1080)),
+                ft.PopupMenuItem(content=ft.Text("720p"), on_click=lambda e: self._player_set_quality(720)),
+                ft.PopupMenuItem(content=ft.Text("480p"), on_click=lambda e: self._player_set_quality(480)),
+                ft.PopupMenuItem(content=ft.Text("360p"), on_click=lambda e: self._player_set_quality(360)),
             ],
         )
         sub_menu = ft.PopupMenuButton(
             icon=ICONS.SUBTITLES if hasattr(ICONS, "SUBTITLES") else ICONS.TEXT_FIELDS,
             tooltip="字幕",
-            items=[ft.PopupMenuItem(text="載入中...")],
+            items=[ft.PopupMenuItem(content=ft.Text("載入中..."))],
         )
         current_height = {"h": 720}
         self._player_state = {
@@ -947,11 +947,11 @@ class YTVaultApp:
                 sub_items = []
                 for lang, label in available_langs:
                     sub_items.append(ft.PopupMenuItem(
-                        text=label,
+                        content=ft.Text(label),
                         on_click=lambda e, lg=lang, lb=label: self._player_load_subtitle(lg, lb),
                     ))
                 if not sub_items:
-                    sub_items = [ft.PopupMenuItem(text="冇字幕")]
+                    sub_items = [ft.PopupMenuItem(content=ft.Text("冇字幕"))]
                 sub_menu.items = sub_items
                 try:
                     sub_menu.update()
