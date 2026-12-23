@@ -507,9 +507,21 @@ class PosterBrowser:
             self._safe_update()
 
         def save(_e):
-            values = dc.parse_interests(field.value or "")
+            # Merge: always keep previously saved interests, then append any new ones.
+            # Prevents the common case where the field starts empty and a save wipes everything.
             try:
-                self.save_interests(values)
+                existing = list(self.get_interests() or [])
+            except Exception:
+                existing = []
+            typed = dc.parse_interests(field.value or "")
+            merged = list(existing)
+            seen = {x.lower() for x in merged}
+            for item in typed:
+                if item.lower() not in seen:
+                    merged.append(item)
+                    seen.add(item.lower())
+            try:
+                self.save_interests(merged)
             except Exception:
                 logger.exception("saving interests failed")
             close()
@@ -519,7 +531,7 @@ class PosterBrowser:
             title=ft.Text("我的興趣"),
             content=ft.Column(
                 [
-                    ft.Text("主頁會根據這些興趣，加上訂閱頻道、最近連結和分類，自動鋪出海報。", size=12),
+                    ft.Text("主頁會根據這些興趣自動鋪出海報。新加的興趣會追加到現有列表，不會清除舊的。", size=12),
                     field,
                 ],
                 tight=True,
