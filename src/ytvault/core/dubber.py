@@ -366,6 +366,49 @@ class Dubber:
         return out_path if cp.returncode == 0 and out_path.exists() else None
 
     # ----------------------------------------------------------------- entry
+    def translate_subtitles_only(self, url: str, config: Optional[DubbingConfig] = None) -> DubbingResult:
+        """Translate subtitles only (no TTS / no audio synthesis).
+
+        Prefer existing YouTube captions, fall back to Whisper, then LLM-translate and export SRT.
+        Much faster than full dubbing. Industry pattern: subtitles vs full dub as separate outputs.
+        """
+        config = config or DubbingConfig()
+        result = DubbingResult(video_path=Path(""), status="running")
+        try:
+            out_dir = self._output_dir(config)
+            job_dir = out_dir / "_sub_only"
+            job_dir.mkdir(parents=True, exist_ok=True)
+
+            self._progress("載入字幕 / 語音...", 10)
+            segments = self._load_subtitles_as_segments(url, job_dir)
+            if not segments:
+                # Need audio for Whisper fallback
+                audio, _, title = self.extract_audio(url, job_dir, want_video=False)
+                result.video_path = audio
+                self._progress("語音辨識中 (Whisper)...", 30)
+                segments = self.transcribe(audio, config)
+            else:
+                result.video_path = Path("")
+                title = "subtitles"
+
+            if not segments:
+                raise RuntimeError("冇可用字幕或語音內容")
+
+            result.transcript = segments
+            self._progress("翻譯字幕中 (LLM)...", 55)
+            self.translate(segments, config)
+
+            stem = _safe_name(title) or "subtitles"
+            srt_path = job_dir / f"{stem}.{config.target_language}.srt"
+            result.srt_path = self.export_srt(segments, srt_path)
+            self._progress("字幕翻譯完成", 100)
+            result.status = "done"
+        except Exception as ex:
+            result.status = "error"
+            result.error = str(ex)
+            self._progress(f"失敗: {ex}", 0)
+        return result
+
     def run_full_dub(self, url: str, config: Optional[DubbingConfig] = None) -> DubbingResult:
         """Run the pipeline. Never raises: failures are returned in result.error."""
         config = config or DubbingConfig()

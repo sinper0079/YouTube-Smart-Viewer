@@ -828,9 +828,10 @@ class YTVaultApp:
                     llm_model=self.llm_model_field.value or "qwen2.5-7b-instruct",
                     tts_voice=self.tts_voice_field.value or "zh-HK-HiuMaanNeural",
                 )
-                # For subtitle-only we can later short-circuit; for now reuse full pipeline
-                # and surface progress via the existing bar.
-                result = self.dubber.run_full_dub(url, config)
+                if mode == "sub":
+                    result = self.dubber.translate_subtitles_only(url, config)
+                else:
+                    result = self.dubber.run_full_dub(url, config)
                 if result.error:
                     self.dub_status_text.value = f"翻譯失敗: {result.error}"
                 else:
