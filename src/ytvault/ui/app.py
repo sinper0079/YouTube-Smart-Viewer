@@ -1,2 +1,802 @@
-# Placeholder - full app.py is large; navigation added locally
-# See local workspace for complete file with NavigationBar
+"""
+Flet-based UI for YTVault.
+Cross-platform: Desktop (Windows/macOS/Linux) and Android.
+
+Restored from commit 622f9e9 (last complete app.py) and extended with the
+NavigationBar layout (Home / Queue / Library / Subscriptions / Settings) that
+commit 8327ee7 intended, wiring in the split views and the core modules
+(queue history, recent URLs, subscriptions, settings, format catalog, library).
+"""
+
+import flet as ft
+from pathlib import Path
+import logging
+import threading
+import webbrowser
+from typing import Optional
+
+from ytvault.config import Config
+from ytvault.core import (
+    YTDownloader,
+    YTStreamer,
+    Organizer,
+    VideoInfo,
+    Dubber,
+    DubbingConfig,
+    DownloadQueue,
+    LibraryManager,
+    SubscriptionManager,
+    UserSettings,
+)
+from ytvault.core.notifier import Notifier
+from ytvault.core.format_catalog import PRESETS, get_format
+from ytvault.ui.home_view import build_home_controls
+from ytvault.ui.queue_view import build_queue_controls
+from ytvault.ui.library_view import build_library_view
+
+logger = logging.getLogger(__name__)
+
+# Flet 1.x renamed ft.colors -> ft.Colors; ft.icons still exists as a module alias.
+ICONS = ft.Icons if hasattr(ft, "Icons") else ft.icons
+
+# Flet 1.0 removed ft.ElevatedButton; ft.Button is its replacement.
+ELEVATED_BUTTON = getattr(ft, "ElevatedButton", None) or ft.Button
+COLORS = ft.Colors if hasattr(ft, "Colors") else ft.colors
+
+
+def _open_dialog(page: ft.Page, dlg) -> None:
+    if hasattr(page, "show_dialog"):
+        page.show_dialog(dlg)
+    else:  # Flet < 0.70
+        page.open(dlg)
+
+
+def _close_dialog(page: ft.Page, dlg) -> None:
+    if hasattr(page, "pop_dialog"):
+        try:
+            page.pop_dialog()
+            return
+        except Exception:
+            pass
+    if hasattr(page, "close"):
+        page.close(dlg)
+    else:
+        dlg.open = False
+        page.update()
+
+
+def _show_snack(page: ft.Page, message: str) -> None:
+    snack = ft.SnackBar(ft.Text(message))
+    if hasattr(page, "show_dialog"):
+        page.show_dialog(snack)
+    else:
+        page.snack_bar = snack
+        snack.open = True
+        page.update()
+
+
+class YTVaultApp:
+    def __init__(self, page: ft.Page):
+        self.page = page
+        self.config = Config()
+        self.settings: UserSettings = self.config.user_settings
+        base_path = Path(self.settings.base_download_path) if self.settings.base_download_path else self.config.base_download_path
+
+        cookiefile = None
+        cookie_str = self.settings.cookiefile or getattr(self.config, "cookies_path", "") or ""
+        if cookie_str:
+            cookiefile = Path(cookie_str)
+
+        self.downloader = YTDownloader(
+            base_path,
+            progress_callback=self._on_progress,
+            cookiefile=cookiefile,
+            settings=self.settings,
+        )
+        self.streamer = YTStreamer()
+        self.organizer = Organizer(base_path)
+        self.library = LibraryManager(base_path)
+        self.dubber = Dubber(self.downloader, progress_callback=self._on_dub_progress)
+        self.queue = DownloadQueue(self.downloader, on_progress=self._on_queue_progress)
+        self.subscriptions = SubscriptionManager()
+        self.notifier = Notifier(page)
+
+        self.page.title = "YTVault - YouTube Downloader & Streamer"
+        self.page.theme_mode = ft.ThemeMode.DARK if self.settings.dark_mode else ft.ThemeMode.SYSTEM
+        self.page.padding = 20
+        try:
+            self.page.window.width = 960
+            self.page.window.height = 800
+        except Exception:
+            pass
+
+        self.info_text = ft.Text("請輸入連結後按「取得資訊」", selectable=True)
+        self.category_dropdown = ft.Dropdown(
+            label="分類 / 資料夾",
+            options=[],
+            expand=True,
+        )
+        self.quality_dropdown = ft.Dropdown(
+            label="畫質 / 格式",
+            options=[ft.dropdown.Option(p.id, p.label) for p in PRESETS],
+            value=self.settings.quick_format if get_format(self.settings.quick_format).id == self.settings.quick_format else "best",
+            expand=True,
+        )
+        self.audio_only_switch = ft.Switch(label="僅下載音頻 (MP3)", value=False)
+        self.playlist_switch = ft.Switch(label="整個播放清單", value=bool(self.settings.allow_playlist))
+        self.progress_bar = ft.ProgressBar(value=0, visible=False)
+        self.status_text = ft.Text("")
+        self.video_player = None
+        self.current_info: Optional[VideoInfo] = None
+
+        # Dubbing controls
+        self.target_lang_dropdown = ft.Dropdown(
+            label="目標語言",
+            options=[
+                ft.dropdown.Option("en", "English"),
+                ft.dropdown.Option("zh-HK", "廣東話"),
+                ft.dropdown.Option("zh-CN", "普通話"),
+                ft.dropdown.Option("ja", "日本語"),
+                ft.dropdown.Option("ko", "한국어"),
+            ],
+            value="en",
+            width=160,
+        )
+        self.tts_voice_field = ft.TextField(
+            label="TTS Voice",
+            value=self.settings.tts_voice or "en-US-AriaNeural",
+            width=200,
+        )
+        self.llm_url_field = ft.TextField(
+            label="LLM Base URL",
+            value=self.settings.llm_base_url or self.config.llm_base_url,
+            expand=True,
+        )
+        self.llm_model_field = ft.TextField(
+            label="LLM Model",
+            value=self.settings.llm_model or self.config.llm_model,
+            width=220,
+        )
+        self.dub_progress_bar = ft.ProgressBar(value=0, visible=False)
+        self.dub_status_text = ft.Text("")
+
+        # Queue / history
+        self.queue_list = ft.ListView(height=180, spacing=2)
+        self.history_list = ft.ListView(height=200, spacing=2)
+        self.recent_row = ft.Row([], wrap=True, spacing=4)
+
+        self._build_ui()
+        self._refresh_categories()
+        self._refresh_recent()
+        self._refresh_queue()
+
+    # ------------------------------------------------------------------ UI
+    def _build_ui(self):
+        home_controls = build_home_controls(
+            on_fetch=self._on_fetch_info,
+            on_download=self._on_download,
+            on_add_queue=self._on_add_queue,
+            on_stream=self._on_stream,
+            url_field=None,
+        )
+        self.url_field = home_controls.url_field
+
+        self.home_view = ft.Column(
+            [
+                ft.Text("YTVault", size=28, weight=ft.FontWeight.BOLD),
+                ft.Text("下載 + 即時串流 + 配音 YouTube 影片", size=14, color=COLORS.GREY),
+                ft.Divider(),
+                *home_controls,
+                self.info_text,
+                ft.Row([
+                    self.category_dropdown,
+                    ft.IconButton(ICONS.ADD, tooltip="新增分類", on_click=self._add_category_dialog),
+                ]),
+                ft.Row([self.quality_dropdown, self.audio_only_switch, self.playlist_switch], wrap=True),
+                self.progress_bar,
+                self.status_text,
+                ft.Row([
+                    ft.Text("最近連結", weight=ft.FontWeight.BOLD),
+                    ft.TextButton("清除", icon=ICONS.CLEAR, on_click=self._on_clear_recent),
+                ]),
+                self.recent_row,
+                ft.Divider(),
+                ft.Text("配音 (Dubbing)", size=18, weight=ft.FontWeight.BOLD),
+                ft.Row([
+                    self.target_lang_dropdown,
+                    self.tts_voice_field,
+                ]),
+                ft.Row([
+                    self.llm_url_field,
+                    self.llm_model_field,
+                ]),
+                ELEVATED_BUTTON("開始配音", icon=ICONS.RECORD_VOICE_OVER, on_click=self._on_dub),
+                self.dub_progress_bar,
+                self.dub_status_text,
+            ],
+            scroll=ft.ScrollMode.AUTO,
+            expand=True,
+        )
+
+        self.queue_view = ft.Column(
+            [
+                *build_queue_controls(
+                    self.queue_list,
+                    on_start=self._on_queue_start,
+                    on_stop=self._on_queue_stop,
+                    on_retry=self._on_queue_retry,
+                ),
+                ft.Divider(),
+                ft.Text("下載紀錄", size=16, weight=ft.FontWeight.BOLD),
+                self.history_list,
+            ],
+            scroll=ft.ScrollMode.AUTO,
+            expand=True,
+        )
+
+        self.library_container = ft.Container(expand=True)
+        self._rebuild_library_view()
+
+        self.subs_view = self._build_subscriptions_view()
+        self.settings_view = self._build_settings_view()
+
+        self.views = [self.home_view, self.queue_view, self.library_container, self.subs_view, self.settings_view]
+        self.content_area = ft.Container(content=self.home_view, expand=True)
+
+        self.nav_bar = ft.NavigationBar(
+            destinations=[
+                ft.NavigationBarDestination(icon=ICONS.HOME, label="主頁"),
+                ft.NavigationBarDestination(icon=ICONS.QUEUE, label="佇列"),
+                ft.NavigationBarDestination(icon=ICONS.FOLDER, label="媒體庫"),
+                ft.NavigationBarDestination(icon=ICONS.SUBSCRIPTIONS, label="訂閱"),
+                ft.NavigationBarDestination(icon=ICONS.SETTINGS, label="設定"),
+            ],
+            selected_index=0,
+            on_change=self._on_nav_change,
+        )
+        self.page.navigation_bar = self.nav_bar
+        self.page.add(self.content_area)
+
+    def _on_nav_change(self, e):
+        idx = int(getattr(e.control, "selected_index", 0) or 0)
+        idx = max(0, min(idx, len(self.views) - 1))
+        if idx == 1:
+            self._refresh_queue()
+        elif idx == 2:
+            self._rebuild_library_view()
+        elif idx == 3:
+            self._refresh_subscriptions()
+        self.content_area.content = self.views[idx]
+        self.page.update()
+
+    # ------------------------------------------------------- dubbing
+    def _on_dub_progress(self, message: str, percent: float):
+        self.dub_status_text.value = message
+        self.dub_progress_bar.value = percent / 100.0
+        self.page.update()
+
+    def _on_dub(self, e):
+        url = (self.url_field.value or "").strip()
+        if not url:
+            self.dub_status_text.value = "請先輸入 URL"
+            self.page.update()
+            return
+
+        config = DubbingConfig(
+            source_language="auto",
+            target_language=self.target_lang_dropdown.value or "en",
+            llm_base_url=(self.llm_url_field.value or "").strip() or "http://localhost:1234/v1",
+            llm_model=(self.llm_model_field.value or "").strip() or "qwen2.5-7b-instruct",
+            tts_voice=(self.tts_voice_field.value or "").strip() or "en-US-AriaNeural",
+            tts_engine=self.settings.tts_engine or "edge",
+            whisper_model="base",
+            output_dir=self.downloader.base_download_path / "Dubbing",
+        )
+        self.config.llm_base_url = config.llm_base_url
+        self.config.llm_model = config.llm_model
+
+        self.dub_progress_bar.visible = True
+        self.dub_progress_bar.value = 0
+        self.dub_status_text.value = "開始配音流程..."
+        self.page.update()
+
+        def task():
+            try:
+                result = self.dubber.run_full_dub(url, config)
+                if result.status == "audio_ready":
+                    self.dub_status_text.value = f"配音完成！音軌同 SRT 已儲存到: {result.audio_path.parent if result.audio_path else config.output_dir}"
+                else:
+                    self.dub_status_text.value = f"配音失敗: {result.error or result.status}"
+            except Exception as ex:
+                self.dub_status_text.value = f"配音錯誤: {ex}"
+            finally:
+                self.dub_progress_bar.visible = False
+                self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
+
+    # ------------------------------------------------------- library
+    def _build_library_view(self) -> ft.Column:
+        self.library_list = ft.ListView(expand=True, spacing=5)
+        return ft.Column([self.library_list], expand=True)
+
+    def _rebuild_library_view(self, files=None):
+        if files is None:
+            files = self.library.list_files(limit=200)
+        self.library_container.content = build_library_view(
+            files,
+            on_play=self._play_local,
+            on_delete=self._on_library_delete,
+            on_search=self._on_library_search,
+        )
+
+    def _refresh_library(self):
+        self._rebuild_library_view()
+        self.page.update()
+
+    def _on_library_search(self, query: str):
+        query = (query or "").strip()
+        files = self.library.search(query) if query else self.library.list_files(limit=200)
+        # Update only the list inside the existing view so the search box keeps focus.
+        view = self.library_container.content
+        try:
+            list_view = view.controls[2]
+            list_view.controls.clear()
+            for p in files[:30]:
+                try:
+                    size_mb = p.stat().st_size / (1024 * 1024)
+                except OSError:
+                    size_mb = 0.0
+                list_view.controls.append(
+                    ft.ListTile(
+                        title=ft.Text(p.name, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        subtitle=ft.Text(f"{size_mb:.1f} MB"),
+                        trailing=ft.Row([
+                            ft.IconButton(ICONS.PLAY_ARROW, on_click=lambda e, path=p: self._play_local(path)),
+                            ft.IconButton(ICONS.DELETE, on_click=lambda e, path=p: self._on_library_delete(path)),
+                        ], tight=True),
+                    )
+                )
+            self.page.update()
+        except Exception:
+            self._rebuild_library_view(files)
+            self.page.update()
+
+    def _on_library_delete(self, path: Path):
+        if self.library.delete(Path(path)):
+            self.status_text.value = f"已刪除: {Path(path).name}"
+        else:
+            self.status_text.value = f"刪除失敗: {path}"
+        self._refresh_library()
+
+    def _refresh_categories(self):
+        cats = self.organizer.list_categories()
+        self.category_dropdown.options = [ft.dropdown.Option(c) for c in cats] or [ft.dropdown.Option("Uncategorized")]
+        if cats:
+            self.category_dropdown.value = cats[0]
+        self.page.update()
+
+    # ------------------------------------------------------- home actions
+    def _remember_url(self, url: str, title: str = ""):
+        try:
+            self.subscriptions.add_recent(url, title)
+        except Exception:
+            logger.debug("recent save failed", exc_info=True)
+        self._refresh_recent()
+
+    def _refresh_recent(self):
+        self.recent_row.controls.clear()
+        for item in self.subscriptions.get_recent():
+            url = item.get("url", "")
+            label = item.get("title") or url
+            self.recent_row.controls.append(
+                ft.TextButton(label[:40], tooltip=url, on_click=lambda e, u=url: self._use_recent(u))
+            )
+        self.page.update()
+
+    def _use_recent(self, url: str):
+        self.url_field.value = url
+        self.page.update()
+        self._on_fetch_info()
+
+    def _on_clear_recent(self, e):
+        self.subscriptions.clear_recent()
+        self._refresh_recent()
+
+    def _on_fetch_info(self, e=None):
+        url = (self.url_field.value or "").strip()
+        if not url:
+            self.status_text.value = "請輸入 URL"
+            self.page.update()
+            return
+        self.status_text.value = "正在取得資訊..."
+        self.page.update()
+
+        def task():
+            try:
+                info = self.downloader.get_video_info(url)
+                self.current_info = info
+                self.info_text.value = f"標題: {info.title}\n頻道: {info.channel}\n時長: {info.duration or 'N/A'} 秒"
+                suggested = self.organizer.get_category_for_channel(info.channel)
+                if "bilibili.com" in url.lower():
+                    suggested = "Bilibili"
+                if suggested not in [o.key for o in self.category_dropdown.options]:
+                    self.organizer.add_category(suggested)
+                    self._refresh_categories()
+                self.category_dropdown.value = suggested
+                self.status_text.value = "資訊已載入"
+                self._remember_url(url, info.title)
+            except Exception as ex:
+                self.info_text.value = f"錯誤: {ex}"
+                self.status_text.value = "取得資訊失敗"
+            self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _selected_format(self):
+        preset = get_format(self.quality_dropdown.value or "best")
+        audio_only = bool(self.audio_only_switch.value) or preset.audio_only
+        return preset, audio_only
+
+    def _on_download(self, e):
+        url = (self.url_field.value or "").strip()
+        if not url:
+            return
+        category = self.category_dropdown.value
+        preset, audio_only = self._selected_format()
+        is_playlist = bool(self.playlist_switch.value)
+        self.progress_bar.visible = True
+        self.progress_bar.value = 0
+        self.status_text.value = "開始下載..."
+        self.page.update()
+
+        def task():
+            try:
+                result_path = self.downloader.download(
+                    url,
+                    category=category,
+                    quality=preset.format_selector,
+                    audio_only=audio_only,
+                    is_playlist=is_playlist,
+                    format_id=preset.id,
+                )
+                self.status_text.value = f"下載完成: {result_path.name}"
+                self._remember_url(url, self.current_info.title if self.current_info else "")
+                self._refresh_library()
+            except Exception as ex:
+                self.status_text.value = f"下載失敗: {ex}"
+            finally:
+                self.progress_bar.visible = False
+                self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _on_stream(self, e):
+        url = (self.url_field.value or "").strip()
+        if not url:
+            return
+        self.status_text.value = "正在準備串流..."
+        self.page.update()
+
+        def task():
+            try:
+                stream_url = self.streamer.get_stream_url(url)
+                if not stream_url:
+                    self.status_text.value = "無法取得串流 URL"
+                    self.page.update()
+                    return
+                self._show_player(stream_url, self.current_info.title if self.current_info else "Streaming")
+                self.status_text.value = "串流已開始"
+            except Exception as ex:
+                self.status_text.value = f"串流失敗: {ex}"
+            self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _show_player(self, stream_url: str, title: str):
+        try:
+            from flet_video import Video, VideoMedia
+            video = Video(
+                playlist=[VideoMedia(stream_url)],
+                expand=True,
+                autoplay=True,
+            )
+            dlg = ft.AlertDialog(
+                title=ft.Text(title),
+                content=ft.Container(video, width=640, height=360),
+                actions=[ft.TextButton("關閉", on_click=lambda e: _close_dialog(self.page, dlg))],
+            )
+            _open_dialog(self.page, dlg)
+        except ImportError:
+            self.status_text.value = "請安裝 flet-video 以支援串流播放: pip install flet-video"
+            _show_snack(self.page, f"串流 URL: {stream_url[:80]}...")
+        self.page.update()
+
+    def _play_local(self, path: Path):
+        self.status_text.value = f"本地檔案: {path}"
+        try:
+            webbrowser.open(Path(path).as_uri())
+        except Exception:
+            pass
+        self.page.update()
+
+    def _on_progress(self, progress):
+        if progress.percent:
+            self.progress_bar.value = progress.percent / 100
+        if progress.status == "downloading":
+            speed = f"{progress.speed/1024/1024:.1f} MB/s" if progress.speed else ""
+            self.status_text.value = f"下載中 {progress.percent:.1f}% {speed}"
+        elif progress.status == "finished":
+            self.status_text.value = "完成"
+        self.page.update()
+
+    def _add_category_dialog(self, e):
+        name_field = ft.TextField(label="分類名稱")
+
+        def save(e):
+            name = (name_field.value or "").strip()
+            if name:
+                self.organizer.add_category(name)
+                self._refresh_categories()
+            _close_dialog(self.page, dlg)
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("新增分類"),
+            content=name_field,
+            actions=[
+                ft.TextButton("取消", on_click=lambda e: _close_dialog(self.page, dlg)),
+                ft.TextButton("儲存", on_click=save),
+            ],
+        )
+        _open_dialog(self.page, dlg)
+
+    # ------------------------------------------------------- queue
+    def _on_add_queue(self, e):
+        url = (self.url_field.value or "").strip()
+        if not url:
+            self.status_text.value = "請輸入 URL"
+            self.page.update()
+            return
+        self.queue.add(url)
+        self._remember_url(url)
+        self.status_text.value = f"已加入佇列: {url[:60]}"
+        self._refresh_queue()
+
+    def _queue_category(self) -> str:
+        return self.category_dropdown.value or "Uncategorized"
+
+    def _on_queue_start(self, e):
+        preset, audio_only = self._selected_format()
+        self.queue.start(category=self._queue_category(), quality=preset.format_selector,
+                         audio_only=audio_only, is_playlist=bool(self.playlist_switch.value),
+                         format_id=preset.id)
+        self._refresh_queue()
+
+    def _on_queue_stop(self, e):
+        self.queue.stop()
+        self._refresh_queue()
+
+    def _on_queue_retry(self, e):
+        preset, audio_only = self._selected_format()
+        self.queue.retry_failed(category=self._queue_category(), quality=preset.format_selector,
+                                audio_only=audio_only, is_playlist=bool(self.playlist_switch.value),
+                                format_id=preset.id)
+        self._refresh_queue()
+
+    def _on_queue_remove(self, index: int):
+        self.queue.remove(index)
+        self._refresh_queue()
+
+    def _on_queue_progress(self, message: str, percent: float):
+        self.status_text.value = message
+        self._refresh_queue()
+
+    def _refresh_queue(self):
+        try:
+            self.queue_list.controls.clear()
+            with self.queue._lock:
+                pending = list(self.queue.queue)
+                history = list(self.queue.history[-50:])
+            current = self.queue.current
+            if current:
+                self.queue_list.controls.append(ft.ListTile(leading=ft.Icon(ICONS.DOWNLOAD), title=ft.Text(f"下載中: {current}")))
+            for i, url in enumerate(pending):
+                self.queue_list.controls.append(
+                    ft.ListTile(
+                        title=ft.Text(url, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        trailing=ft.IconButton(ICONS.DELETE, on_click=lambda e, idx=i: self._on_queue_remove(idx)),
+                    )
+                )
+            self.history_list.controls.clear()
+            for h in reversed(history):
+                ok = h.get("status") == "success"
+                self.history_list.controls.append(
+                    ft.ListTile(
+                        leading=ft.Icon(ICONS.CHECK_CIRCLE if ok else ICONS.ERROR, color=COLORS.GREEN if ok else COLORS.RED),
+                        title=ft.Text(h.get("url", ""), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        subtitle=ft.Text("成功" if ok else f"失敗: {h.get('error') or ''}"),
+                    )
+                )
+            self.page.update()
+        except Exception:
+            logger.debug("queue refresh failed", exc_info=True)
+
+    # ------------------------------------------------------- subscriptions
+    def _build_subscriptions_view(self) -> ft.Column:
+        self.sub_url_field = ft.TextField(label="頻道 URL", hint_text="https://www.youtube.com/@channel", expand=True)
+        self.sub_name_field = ft.TextField(label="名稱 (可選)", width=200)
+        self.subs_list = ft.ListView(expand=True, spacing=2)
+        self.subs_status = ft.Text("")
+        self.new_videos_list = ft.ListView(height=160, spacing=2)
+        return ft.Column([
+            ft.Text("頻道訂閱", size=18, weight=ft.FontWeight.BOLD),
+            ft.Row([
+                self.sub_url_field,
+                self.sub_name_field,
+                ELEVATED_BUTTON("訂閱", icon=ICONS.ADD, on_click=self._on_sub_add),
+            ]),
+            ft.Row([
+                ELEVATED_BUTTON("檢查新影片", icon=ICONS.REFRESH, on_click=self._on_check_subs),
+                self.subs_status,
+            ]),
+            self.subs_list,
+            ft.Divider(),
+            ft.Text("新影片", weight=ft.FontWeight.BOLD),
+            self.new_videos_list,
+        ], scroll=ft.ScrollMode.AUTO, expand=True)
+
+    def _refresh_subscriptions(self):
+        self.subs_list.controls.clear()
+        for sub in self.subscriptions.list_all():
+            url = sub["url"]
+            self.subs_list.controls.append(
+                ft.ListTile(
+                    title=ft.Text(sub.get("name") or url),
+                    subtitle=ft.Text(url),
+                    trailing=ft.Row([
+                        ft.Switch(
+                            label="自動下載",
+                            value=bool(sub.get("auto_download")),
+                            on_change=lambda e, u=url: self._on_sub_auto(u, e.control.value),
+                        ),
+                        ft.IconButton(ICONS.DELETE, tooltip="取消訂閱", on_click=lambda e, u=url: self._on_sub_remove(u)),
+                    ], tight=True),
+                )
+            )
+        self.page.update()
+
+    def _on_sub_add(self, e):
+        url = (self.sub_url_field.value or "").strip()
+        if not url:
+            return
+        added = self.subscriptions.add(url, (self.sub_name_field.value or "").strip())
+        self.subs_status.value = "已訂閱" if added else "已經訂閱過"
+        self.sub_url_field.value = ""
+        self.sub_name_field.value = ""
+        self._refresh_subscriptions()
+
+    def _on_sub_remove(self, url: str):
+        self.subscriptions.remove(url)
+        self._refresh_subscriptions()
+
+    def _on_sub_auto(self, url: str, enabled: bool):
+        self.subscriptions.set_auto_download(url, bool(enabled))
+
+    def _on_check_subs(self, e):
+        self.subs_status.value = "檢查中..."
+        self.page.update()
+
+        def task():
+            try:
+                items = self.subscriptions.check_new_videos(self.downloader, self.notifier)
+                self.new_videos_list.controls.clear()
+                for it in items:
+                    self.new_videos_list.controls.append(
+                        ft.ListTile(
+                            title=ft.Text(it.get("title", "")),
+                            subtitle=ft.Text(it.get("channel", "")),
+                            trailing=ft.IconButton(
+                                ICONS.DOWNLOAD,
+                                on_click=lambda e, u=it.get("url"): self._queue_from_sub(u),
+                            ),
+                        )
+                    )
+                self.subs_status.value = f"找到 {len(items)} 條新影片" if items else "沒有新影片（只檢查開啟「自動下載」的頻道）"
+                if items:
+                    self.notifier.notify("訂閱更新", f"{len(items)} 條新影片")
+            except Exception as ex:
+                self.subs_status.value = f"檢查失敗: {ex}"
+            self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _queue_from_sub(self, url: str):
+        if url:
+            self.queue.add(url)
+            self.subs_status.value = f"已加入佇列: {url}"
+            self._refresh_queue()
+
+    # ------------------------------------------------------- settings
+    def _build_settings_view(self) -> ft.Column:
+        s = self.settings
+        self.set_path = ft.TextField(label="下載資料夾", value=str(self.downloader.base_download_path), expand=True)
+        self.set_cookie = ft.TextField(label="Cookies 檔案路徑", value=s.cookiefile or "", expand=True)
+        self.set_template = ft.TextField(label="輸出檔名模板", value=s.output_template, expand=True)
+        self.set_sponsor = ft.TextField(label="SponsorBlock 移除", hint_text="例如 sponsor,intro,outro", value=s.sponsorblock)
+        self.set_rate = ft.TextField(label="速度限制", hint_text="例如 2M", value=s.rate_limit, width=160)
+        self.set_fragments = ft.TextField(label="同時片段數", value=str(s.concurrent_fragments), width=140)
+        self.set_speed = ft.Dropdown(
+            label="速度設定",
+            options=[ft.dropdown.Option("fast", "快速"), ft.dropdown.Option("balanced", "平衡"), ft.dropdown.Option("safe", "安全")],
+            value=s.speed_profile,
+            width=160,
+        )
+        self.set_aria2c = ft.Switch(label="使用 aria2c", value=s.use_aria2c)
+        self.set_playlist = ft.Switch(label="允許播放清單", value=s.allow_playlist)
+        self.set_skip_dup = ft.Switch(label="跳過已下載", value=s.skip_duplicates)
+        self.set_dark = ft.Switch(label="深色模式", value=s.dark_mode)
+        self.set_quick = ft.Dropdown(
+            label="預設格式",
+            options=[ft.dropdown.Option(p.id, p.label) for p in PRESETS],
+            value=s.quick_format if get_format(s.quick_format).id == s.quick_format else "best",
+            width=220,
+        )
+        self.set_tts = ft.Dropdown(
+            label="TTS 引擎",
+            options=[ft.dropdown.Option("edge", "Edge-TTS"), ft.dropdown.Option("qwen3", "Qwen3-TTS")],
+            value=s.tts_engine if s.tts_engine in ("edge", "qwen3") else "edge",
+            width=200,
+        )
+        self.settings_status = ft.Text("")
+        return ft.Column([
+            ft.Text("設定", size=18, weight=ft.FontWeight.BOLD),
+            ft.Row([self.set_path]),
+            ft.Row([self.set_cookie]),
+            ft.Row([self.set_template]),
+            ft.Row([self.set_sponsor, self.set_rate, self.set_fragments], wrap=True),
+            ft.Row([self.set_speed, self.set_quick, self.set_tts], wrap=True),
+            ft.Row([self.set_aria2c, self.set_playlist, self.set_skip_dup, self.set_dark], wrap=True),
+            ft.Row([ELEVATED_BUTTON("儲存設定", icon=ICONS.SAVE if hasattr(ICONS, "SAVE") else None, on_click=self._on_save_settings), self.settings_status]),
+        ], scroll=ft.ScrollMode.AUTO, expand=True)
+
+    def _on_save_settings(self, e):
+        s = self.settings
+        s.base_download_path = (self.set_path.value or "").strip()
+        s.cookiefile = (self.set_cookie.value or "").strip()
+        s.output_template = (self.set_template.value or "").strip() or "%(title)s [%(id)s].%(ext)s"
+        s.sponsorblock = (self.set_sponsor.value or "").strip()
+        s.rate_limit = (self.set_rate.value or "").strip()
+        try:
+            s.concurrent_fragments = max(1, int(self.set_fragments.value or 8))
+        except ValueError:
+            s.concurrent_fragments = 8
+        s.speed_profile = self.set_speed.value or "balanced"
+        s.use_aria2c = bool(self.set_aria2c.value)
+        s.allow_playlist = bool(self.set_playlist.value)
+        s.skip_duplicates = bool(self.set_skip_dup.value)
+        s.dark_mode = bool(self.set_dark.value)
+        s.quick_format = self.set_quick.value or "best"
+        s.tts_engine = self.set_tts.value or "edge"
+        try:
+            self.config.user_settings = s
+            if s.base_download_path:
+                self.config.base_download_path = Path(s.base_download_path)
+            self.downloader.settings = s
+            self.downloader.cookiefile = Path(s.cookiefile) if s.cookiefile else None
+            self.playlist_switch.value = s.allow_playlist
+            self.quality_dropdown.value = s.quick_format
+            self.page.theme_mode = ft.ThemeMode.DARK if s.dark_mode else ft.ThemeMode.LIGHT
+            self.settings_status.value = "已儲存（下載資料夾變更於下次啟動生效）"
+        except Exception as ex:
+            self.settings_status.value = f"儲存失敗: {ex}"
+        self.page.update()
+
+
+def main(page: ft.Page):
+    """Flet entry point."""
+    YTVaultApp(page)
+
+
+if __name__ == "__main__":
+    run = getattr(ft, "run", None) or getattr(ft, "app")
+    run(main)

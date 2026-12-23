@@ -12,9 +12,9 @@ class VideoInfo:
     """Represents metadata of a YouTube video."""
     id: str
     title: str
-    url: str
-    uploader: str
-    channel: str
+    url: str = ""
+    uploader: str = ""
+    channel: str = ""
     duration: Optional[int] = None
     upload_date: Optional[str] = None
     description: Optional[str] = None

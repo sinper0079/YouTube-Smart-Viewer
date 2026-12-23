@@ -9,6 +9,12 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_CATEGORIES: Dict[str, str] = {
+    "Tutorial": "教學",
+    "Gameplay": "遊戲",
+    "Bilibili": "Bilibili 影片",
+}
+
 
 class Organizer:
     """Handles categorization and folder management for saved videos."""
@@ -25,7 +31,7 @@ class Organizer:
                 return json.loads(self.categories_file.read_text(encoding="utf-8"))
             except Exception:
                 return {}
-        return {}
+        return dict(DEFAULT_CATEGORIES)
 
     def save_categories(self) -> None:
         self.categories_file.write_text(json.dumps(self.categories, indent=2, ensure_ascii=False), encoding="utf-8")

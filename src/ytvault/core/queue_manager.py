@@ -60,12 +60,14 @@ class DownloadQueue:
         with self._lock:
             self.queue.clear()
 
-    def start(self, category: str = "Uncategorized", quality: str = "best") -> None:
+    def start(self, category: str = "Uncategorized", quality: str = "best",
+              audio_only: bool = False, is_playlist: bool = False,
+              format_id: Optional[str] = None) -> None:
         with self._lock:
             if self.running or not self.queue:
                 return
             self.running = True
-        self._process(category, quality)
+        self._process(category, quality, audio_only, is_playlist, format_id)
 
     def stop(self) -> None:
         with self._lock:
@@ -73,15 +75,18 @@ class DownloadQueue:
         if self.on_progress:
             self.on_progress("佇列已停止", 0)
 
-    def retry_failed(self, category: str = "Uncategorized", quality: str = "best") -> None:
+    def retry_failed(self, category: str = "Uncategorized", quality: str = "best",
+                     audio_only: bool = False, is_playlist: bool = False,
+                     format_id: Optional[str] = None) -> None:
         with self._lock:
             failed = [h["url"] for h in self.history if h.get("status") == "failed"]
         for url in failed:
             self.add(url)
         if failed:
-            self.start(category, quality)
+            self.start(category, quality, audio_only, is_playlist, format_id)
 
-    def _process(self, category: str, quality: str) -> None:
+    def _process(self, category: str, quality: str, audio_only: bool = False,
+                 is_playlist: bool = False, format_id: Optional[str] = None) -> None:
         def worker():
             while True:
                 with self._lock:
@@ -92,7 +97,9 @@ class DownloadQueue:
                 if self.on_progress:
                     self.on_progress(f"正在下載: {url[:50]}...", 0)
                 try:
-                    self.downloader.download(url, category=category, quality=quality)
+                    self.downloader.download(url, category=category, quality=quality,
+                                             audio_only=audio_only, is_playlist=is_playlist,
+                                             format_id=format_id)
                     with self._lock:
                         self.history.append({"url": url, "status": "success", "error": None})
                     self._save_history()

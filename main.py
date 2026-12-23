@@ -15,4 +15,6 @@ from ytvault.ui.app import main
 import flet as ft
 
 if __name__ == "__main__":
-    ft.app(target=main)
+    # ft.app was renamed to ft.run in Flet 1.0
+    run = getattr(ft, "run", None) or ft.app
+    run(main)

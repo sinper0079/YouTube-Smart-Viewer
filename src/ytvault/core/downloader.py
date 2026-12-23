@@ -3,13 +3,41 @@ YouTube downloader service using yt-dlp.
 """
 
 import logging
+import shutil
 from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List
 from yt_dlp import YoutubeDL
 
 from .models import VideoInfo, DownloadProgress
+from .format_catalog import PRESETS, get_format
+from .settings import UserSettings
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_TEMPLATE = "%(title)s [%(id)s].%(ext)s"
+PLAYLIST_TEMPLATE = "%(playlist_title)s/%(playlist_index)02d - %(title)s [%(id)s].%(ext)s"
+
+# speed_profile -> concurrent fragment downloads (used when settings.concurrent_fragments is unset)
+SPEED_PROFILES = {"fast": 16, "balanced": 8, "safe": 1}
+
+
+def parse_rate_limit(value: str) -> Optional[float]:
+    """Convert a rate limit like '2M', '500K' or '1048576' to bytes/sec."""
+    if value is None:
+        return None
+    text = str(value).strip().upper()
+    if not text:
+        return None
+    mult = 1
+    if text[-1] in ("K", "M", "G"):
+        mult = {"K": 1024, "M": 1024 ** 2, "G": 1024 ** 3}[text[-1]]
+        text = text[:-1]
+    try:
+        rate = float(text) * mult
+    except ValueError:
+        logger.warning(f"Invalid rate limit: {value}")
+        return None
+    return rate if rate > 0 else None
 
 
 class YTDownloader:
@@ -20,10 +48,14 @@ class YTDownloader:
         base_download_path: Path,
         progress_callback: Optional[Callable[[DownloadProgress], None]] = None,
         cookiefile: Optional[Path] = None,
+        settings: Optional[UserSettings] = None,
     ):
         self.base_download_path = Path(base_download_path)
         self.base_download_path.mkdir(parents=True, exist_ok=True)
         self.progress_callback = progress_callback
+        self.settings = settings
+        if cookiefile is None and settings is not None and getattr(settings, "cookiefile", ""):
+            cookiefile = Path(settings.cookiefile)
         self.cookiefile = cookiefile
 
     def get_video_info(self, url: str) -> VideoInfo:
@@ -34,9 +66,49 @@ class YTDownloader:
             "extract_flat": False,
             "skip_download": True,
         }
+        if self.cookiefile and Path(self.cookiefile).exists():
+            ydl_opts["cookiefile"] = str(self.cookiefile)
         with YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
+            if info and info.get("_type") == "playlist":
+                # Playlist URL: describe the playlist itself instead of failing on missing fields
+                entries = [e for e in (info.get("entries") or []) if e]
+                first = entries[0] if entries else {}
+                vi = VideoInfo.from_yt_dlp({**first, **{k: v for k, v in info.items() if v}})
+                vi.title = info.get("title") or vi.title
+                return vi
             return VideoInfo.from_yt_dlp(info)
+
+    def _apply_settings(self, ydl_opts: Dict[str, Any]) -> None:
+        """Apply UserSettings (SponsorBlock, rate limit, aria2c, fragments, duplicates)."""
+        s = self.settings
+        if s is None:
+            return
+        # concurrent_fragments defaults to 8; when left at the default, let the speed profile decide
+        explicit = getattr(s, "concurrent_fragments", None)
+        profile = SPEED_PROFILES.get(getattr(s, "speed_profile", "balanced"), 8)
+        fragments = int(explicit) if explicit and int(explicit) != 8 else profile
+        if fragments and int(fragments) > 1:
+            ydl_opts["concurrent_fragment_downloads"] = int(fragments)
+        rate = parse_rate_limit(getattr(s, "rate_limit", ""))
+        if rate:
+            ydl_opts["ratelimit"] = rate
+        if getattr(s, "use_aria2c", False):
+            if shutil.which("aria2c"):
+                ydl_opts["external_downloader"] = "aria2c"
+            else:
+                logger.warning("use_aria2c enabled but aria2c not found; using native downloader")
+        sponsor = (getattr(s, "sponsorblock", "") or "").strip()
+        if sponsor:
+            cats = [c.strip() for c in sponsor.split(",") if c.strip()]
+            if cats:
+                ydl_opts.setdefault("postprocessors", []).append({
+                    "key": "ModifyChapters",
+                    "remove_sponsor_segments": cats,
+                })
+        if getattr(s, "skip_duplicates", False):
+            archive = self.base_download_path / ".download_archive.txt"
+            ydl_opts["download_archive"] = str(archive)
 
     def download(
         self,
@@ -46,6 +118,7 @@ class YTDownloader:
         audio_only: bool = False,
         custom_filename: Optional[str] = None,
         is_playlist: bool = False,
+        format_id: Optional[str] = None,
     ) -> Path:
         """
         Download a video (or playlist) to a categorized folder.
@@ -53,20 +126,36 @@ class YTDownloader:
         Args:
             url: YouTube URL (video or playlist)
             category: Folder name under base path
-            quality: Format selector
+            quality: Format selector, or a preset id from format_catalog (e.g. "1080")
             audio_only: If True, download audio only
             custom_filename: Optional template override
             is_playlist: If True, treat as playlist and use playlist-aware naming
+            format_id: Optional preset id from format_catalog (e.g. "mp3", "flac", "script")
         """
+        preset = None
+        preset_ids = {p.id for p in PRESETS}
+        if format_id:
+            preset = get_format(format_id)
+        elif quality in preset_ids:
+            preset = get_format(quality)
+        if preset is not None:
+            quality = preset.format_selector
+            if preset.audio_only:
+                audio_only = True
+
         info = self.get_video_info(url) if not is_playlist else None
         target_dir = self._get_target_dir(info, category) if info else (self.base_download_path / (category or "Playlists"))
         target_dir.mkdir(parents=True, exist_ok=True)
 
+        template = custom_filename
+        if not template and self.settings is not None:
+            template = getattr(self.settings, "output_template", "") or None
         if is_playlist:
-            outtmpl = str(target_dir / "%(playlist_title)s/%(playlist_index)02d - %(title)s [%(id)s].%(ext)s")
+            outtmpl = str(target_dir / (PLAYLIST_TEMPLATE if not custom_filename else custom_filename))
         else:
-            outtmpl = str(target_dir / (custom_filename or "%(title)s [%(id)s].%(ext)s"))
+            outtmpl = str(target_dir / (template or DEFAULT_TEMPLATE))
 
+        started = __import__("time").time()
         ydl_opts: Dict[str, Any] = {
             "outtmpl": outtmpl,
             "quiet": False,
@@ -75,25 +164,42 @@ class YTDownloader:
             "format": "bestaudio/best" if audio_only else quality,
             "noplaylist": not is_playlist,
         }
-        if self.cookiefile and self.cookiefile.exists():
+        if self.cookiefile and Path(self.cookiefile).exists():
             ydl_opts["cookiefile"] = str(self.cookiefile)
 
         if audio_only:
-            ydl_opts["postprocessors"] = [{
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": "192",
-            }]
+            codec = "flac" if (preset is not None and preset.id == "flac") else "mp3"
+            pp: Dict[str, Any] = {"key": "FFmpegExtractAudio", "preferredcodec": codec}
+            if codec == "mp3":
+                pp["preferredquality"] = "192"
+            ydl_opts["postprocessors"] = [pp]
+
+        if preset is not None and preset.id == "script":
+            ydl_opts["writesubtitles"] = True
+            ydl_opts["writeautomaticsub"] = True
+            ydl_opts["subtitleslangs"] = ["all"]
 
         if not audio_only and quality == "best":
             ydl_opts["format"] = "bestvideo+bestaudio/best"
+
+        if preset is not None and preset.id == "compress":
+            # Smaller file: cap at 720p and prefer efficient codecs
+            ydl_opts["format"] = preset.format_selector
+
+        self._apply_settings(ydl_opts)
 
         logger.info(f"Downloading {'playlist' if is_playlist else 'video'} {url} to {target_dir}")
         with YoutubeDL(ydl_opts) as ydl:
             ydl.download([url])
 
-        files = sorted(target_dir.rglob("*"), key=lambda p: p.stat().st_mtime, reverse=True)
-        return files[0] if files else target_dir
+        files = [
+            p for p in target_dir.rglob("*")
+            if p.is_file() and not p.name.startswith(".") and p.suffix not in (".part", ".ytdl")
+        ]
+        fresh = [p for p in files if p.stat().st_mtime >= started - 1]
+        pool = fresh or files
+        pool.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return pool[0] if pool else target_dir
 
     def _get_target_dir(self, info: VideoInfo, category: Optional[str]) -> Path:
         """Determine target directory based on category or channel."""

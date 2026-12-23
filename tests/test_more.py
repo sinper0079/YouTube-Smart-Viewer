@@ -16,7 +16,8 @@ class TestDownloadQueueMock:
         mock_downloader.download.return_value = tmp_path / "video.mp4"
         progress = []
 
-        q = DownloadQueue(mock_downloader, on_progress=lambda m, p: progress.append((m, p)))
+        q = DownloadQueue(mock_downloader, on_progress=lambda m, p: progress.append((m, p)),
+                          history_path=tmp_path / "hist.json")
         q.add("https://example.com/video")
         q.start(category="Test")
 

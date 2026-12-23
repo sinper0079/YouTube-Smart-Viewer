@@ -31,6 +31,7 @@ class UserSettings:
     # UI
     dark_mode: bool = False
     quick_format: str = "best"
+    auto_check_interval: int = 30             # minutes between subscription checks
 
     def to_dict(self) -> dict:
         return {
@@ -51,6 +52,7 @@ class UserSettings:
             "tts_voice": self.tts_voice,
             "dark_mode": self.dark_mode,
             "quick_format": self.quick_format,
+            "auto_check_interval": self.auto_check_interval,
         }
 
     @classmethod

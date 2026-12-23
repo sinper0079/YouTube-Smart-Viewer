@@ -20,8 +20,12 @@ class Notifier:
         if self.page:
             try:
                 snack = ft.SnackBar(ft.Text(f"{title}: {message}"), open=True, action="OK")
-                self.page.snack_bar = snack
-                self.page.update()
+                if hasattr(self.page, "show_dialog"):
+                    # Flet 1.x removed page.snack_bar; dialogs are shown via show_dialog
+                    self.page.show_dialog(snack)
+                else:
+                    self.page.snack_bar = snack
+                    self.page.update()
             except Exception:
                 pass
         try:

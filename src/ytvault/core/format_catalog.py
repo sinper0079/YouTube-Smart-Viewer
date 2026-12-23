@@ -23,6 +23,7 @@ PRESETS: List[FormatOption] = [
     FormatOption("mp3", "僅音頻 MP3", "bestaudio/best", True, "轉換為 MP3"),
     FormatOption("flac", "僅音頻 FLAC", "bestaudio/best", True, "無損音頻"),
     FormatOption("script", "字幕 / 文字稿", "bestaudio/best", False, "下載字幕"),
+    FormatOption("compress", "壓縮 (720p)", "bestvideo[height<=720]+bestaudio/best[height<=720]/best", False, "較細檔案"),
 ]
 
 

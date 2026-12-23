@@ -24,16 +24,16 @@ class TestConfig:
 
 
 class TestDownloadQueue:
-    def test_add_remove(self):
-        q = DownloadQueue(downloader=None)
+    def test_add_remove(self, tmp_path):
+        q = DownloadQueue(downloader=None, history_path=tmp_path / "hist.json")
         q.add("https://example.com/1")
         q.add("https://example.com/2")
         assert len(q.queue) == 2
         q.remove(0)
         assert len(q.queue) == 1
 
-    def test_stop(self):
-        q = DownloadQueue(downloader=None)
+    def test_stop(self, tmp_path):
+        q = DownloadQueue(downloader=None, history_path=tmp_path / "hist.json")
         q.running = True
         q.stop()
         assert q.running is False

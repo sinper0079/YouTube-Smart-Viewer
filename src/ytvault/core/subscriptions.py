@@ -17,8 +17,8 @@ class SubscriptionManager:
     def __init__(self, config_path: Optional[Path] = None):
         self.path = config_path or Path.home() / ".ytvault" / "subscriptions.json"
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._recent: List[Dict] = []
         self.subscriptions: List[Dict] = self._load()
-        self._recent = []
 
     def _load(self) -> List[Dict]:
         if self.path.exists():

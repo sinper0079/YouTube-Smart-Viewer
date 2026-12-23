@@ -4,14 +4,20 @@ Queue view controls.
 
 import flet as ft
 
+# Works on both Flet 0.x (ft.icons) and Flet 1.x (ft.Icons)
+ICONS = ft.Icons if hasattr(ft, "Icons") else ft.icons
+
+# Flet 1.0 removed ft.ElevatedButton; ft.Button is its replacement.
+ELEVATED_BUTTON = getattr(ft, "ElevatedButton", None) or ft.Button
+
 
 def build_queue_controls(queue_list: ft.ListView, on_start, on_stop, on_retry) -> list:
     return [
         ft.Text("下載佇列", size=18, weight=ft.FontWeight.BOLD),
         queue_list,
         ft.Row([
-            ft.ElevatedButton("開始", icon=ft.icons.PLAY_ARROW, on_click=on_start),
-            ft.ElevatedButton("停止", icon=ft.icons.STOP, on_click=on_stop),
-            ft.ElevatedButton("重試失敗", icon=ft.icons.REPLAY, on_click=on_retry),
+            ELEVATED_BUTTON("開始", icon=ICONS.PLAY_ARROW, on_click=on_start),
+            ELEVATED_BUTTON("停止", icon=ICONS.STOP, on_click=on_stop),
+            ELEVATED_BUTTON("重試失敗", icon=ICONS.REPLAY, on_click=on_retry),
         ]),
     ]
