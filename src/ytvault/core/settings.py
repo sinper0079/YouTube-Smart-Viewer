@@ -4,7 +4,7 @@ User settings model, inspired by smart-tubemate.
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 
 @dataclass
@@ -32,6 +32,7 @@ class UserSettings:
     dark_mode: bool = False
     quick_format: str = "best"
     auto_check_interval: int = 30             # minutes between subscription checks
+    interests: List[str] = field(default_factory=list)   # home poster interests / topics
 
     def to_dict(self) -> dict:
         return {
@@ -53,8 +54,12 @@ class UserSettings:
             "dark_mode": self.dark_mode,
             "quick_format": self.quick_format,
             "auto_check_interval": self.auto_check_interval,
+            "interests": list(self.interests or []),
         }
 
     @classmethod
     def from_dict(cls, data: dict) -> "UserSettings":
-        return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+        kwargs = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        if "interests" in kwargs and not isinstance(kwargs["interests"], list):
+            kwargs["interests"] = []
+        return cls(**kwargs)

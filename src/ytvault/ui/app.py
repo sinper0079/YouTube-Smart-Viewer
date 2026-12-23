@@ -33,6 +33,7 @@ from ytvault.core.format_catalog import PRESETS, get_format
 from ytvault.ui.home_view import build_home_controls
 from ytvault.ui.queue_view import build_queue_controls
 from ytvault.ui.library_view import build_library_view
+from ytvault.ui.poster_view import PosterBrowser
 
 logger = logging.getLogger(__name__)
 
@@ -115,12 +116,13 @@ class YTVaultApp:
             label="分類 / 資料夾",
             options=[],
             expand=True,
+            on_select=self._on_category_selected,
         )
         self.quality_dropdown = ft.Dropdown(
             label="畫質 / 格式",
             options=[ft.dropdown.Option(p.id, p.label) for p in PRESETS],
             value=self.settings.quick_format if get_format(self.settings.quick_format).id == self.settings.quick_format else "best",
-            expand=True,
+            width=260,
         )
         self.audio_only_switch = ft.Switch(label="僅下載音頻 (MP3)", value=False)
         self.playlist_switch = ft.Switch(label="整個播放清單", value=bool(self.settings.allow_playlist))
@@ -164,11 +166,32 @@ class YTVaultApp:
         self.queue_list = ft.ListView(height=180, spacing=2)
         self.history_list = ft.ListView(height=200, spacing=2)
         self.recent_row = ft.Row([], wrap=True, spacing=4)
+        self.queue_status = ft.Text("")
+
+        self.poster_browser = PosterBrowser(
+            page=self.page,
+            get_interests=lambda: list(getattr(self.settings, "interests", []) or []),
+            save_interests=self._save_interests,
+            get_subscriptions=lambda: self.subscriptions.list_all(),
+            get_recent=lambda: self.subscriptions.get_recent(),
+            get_categories=lambda: self.organizer.list_categories(),
+            on_open=self._poster_open,
+            on_download=self._poster_download,
+            on_queue=self._poster_queue,
+            on_stream=self._poster_stream,
+            header_actions=[
+                ft.IconButton(ICONS.LINK, tooltip="貼上連結 / 下載 / 配音", icon_color="white",
+                              on_click=self._open_link_panel),
+                ft.IconButton(ICONS.SEARCH, tooltip="搜尋影片", icon_color="white",
+                              on_click=self._open_search_panel),
+            ],
+        )
 
         self._build_ui()
         self._refresh_categories()
         self._refresh_recent()
         self._refresh_queue()
+        self.poster_browser.reload()
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
@@ -181,8 +204,9 @@ class YTVaultApp:
         )
         self.url_field = home_controls.url_field
 
-        self.home_view = ft.Column(
-            [
+        # The link / download / dubbing controls live in a closable panel that opens
+        # from the link icon, so the home page starts clean with the poster rows.
+        self.link_panel_controls = [
                 ft.Text("YTVault", size=28, weight=ft.FontWeight.BOLD),
                 ft.Text("下載 + 即時串流 + 配音 YouTube 影片", size=14, color=COLORS.GREY),
                 ft.Divider(),
@@ -213,6 +237,13 @@ class YTVaultApp:
                 ELEVATED_BUTTON("開始配音", icon=ICONS.RECORD_VOICE_OVER, on_click=self._on_dub),
                 self.dub_progress_bar,
                 self.dub_status_text,
+        ]
+        self.link_panel = None
+        self.search_panel = None
+
+        self.home_view = ft.Column(
+            [
+                self.poster_browser.root,
             ],
             scroll=ft.ScrollMode.AUTO,
             expand=True,
@@ -226,6 +257,7 @@ class YTVaultApp:
                     on_stop=self._on_queue_stop,
                     on_retry=self._on_queue_retry,
                 ),
+                self.queue_status,
                 ft.Divider(),
                 ft.Text("下載紀錄", size=16, weight=ft.FontWeight.BOLD),
                 self.history_list,
@@ -268,6 +300,241 @@ class YTVaultApp:
             self._refresh_subscriptions()
         self.content_area.content = self.views[idx]
         self.page.update()
+
+    # ------------------------------------------------------- link / search panels
+    def _open_link_panel(self, e=None):
+        """Show the URL input, download actions, options, recent links and dubbing."""
+        try:
+            open("C:/Users/alexl/yd-poster-read/debug.log", "a", encoding="utf-8").write("link panel clicked\n")
+        except Exception:
+            pass
+        if self.link_panel is None:
+            self.link_panel = ft.AlertDialog(
+                modal=False,
+                title=ft.Row([
+                    ft.Icon(ICONS.LINK),
+                    ft.Text("連結 / 下載 / 配音"),
+                    ft.Container(expand=True),
+                    ft.IconButton(ICONS.CLOSE, tooltip="關閉", on_click=lambda _e: _close_dialog(self.page, self.link_panel)),
+                ]),
+                content=ft.Container(
+                    width=760,
+                    content=ft.Column(self.link_panel_controls, scroll=ft.ScrollMode.AUTO, tight=True, spacing=10),
+                ),
+                actions=[ft.TextButton("關閉", on_click=lambda _e: _close_dialog(self.page, self.link_panel))],
+            )
+        try:
+            _open_dialog(self.page, self.link_panel)
+            self.page.update()
+            open("C:/Users/alexl/yd-poster-read/debug.log", "a", encoding="utf-8").write("link panel opened\n")
+        except Exception as ex:
+            import traceback
+            open("C:/Users/alexl/yd-poster-read/debug.log", "a", encoding="utf-8").write("link panel error: " + traceback.format_exc() + "\n")
+
+    def _open_search_panel(self, e=None):
+        if self.search_panel is None:
+            self.search_field = ft.TextField(
+                label="搜尋",
+                hint_text="輸入關鍵字，例如：廣東歌、Python",
+                autofocus=True,
+                expand=True,
+                on_submit=self._on_search_submit,
+            )
+            self.search_site = ft.Dropdown(
+                label="來源",
+                width=140,
+                options=[ft.dropdown.Option("youtube", "YouTube"), ft.dropdown.Option("bilibili", "Bilibili")],
+                value="youtube",
+            )
+            self.search_status = ft.Text("", size=12)
+            self.search_panel = ft.AlertDialog(
+                modal=False,
+                title=ft.Row([
+                    ft.Icon(ICONS.SEARCH),
+                    ft.Text("搜尋影片"),
+                    ft.Container(expand=True),
+                    ft.IconButton(ICONS.CLOSE, tooltip="關閉", on_click=lambda _e: _close_dialog(self.page, self.search_panel)),
+                ]),
+                content=ft.Container(
+                    width=620,
+                    content=ft.Column([
+                        ft.Row([
+                            self.search_field,
+                            self.search_site,
+                            ELEVATED_BUTTON("搜尋", icon=ICONS.SEARCH, on_click=self._on_search_submit),
+                        ]),
+                        self.search_status,
+                        ft.Text("結果會以海報形式顯示喺主頁；撳海報即播放。", size=12, color=COLORS.GREY),
+                    ], tight=True, spacing=8),
+                ),
+                actions=[
+                    ft.TextButton("清除結果", on_click=self._on_search_clear),
+                    ft.TextButton("關閉", on_click=lambda _e: _close_dialog(self.page, self.search_panel)),
+                ],
+            )
+        _open_dialog(self.page, self.search_panel)
+        self.page.update()
+
+    def _on_search_clear(self, e=None):
+        self.poster_browser.clear_search_results()
+        if getattr(self, "search_status", None) is not None:
+            self.search_status.value = ""
+        self.page.update()
+
+    def _on_search_submit(self, e=None):
+        query = (self.search_field.value or "").strip()
+        if not query:
+            self.search_status.value = "請輸入關鍵字"
+            self.page.update()
+            return
+        site = self.search_site.value or "youtube"
+        self.search_status.value = "搜尋中..."
+        self.page.update()
+
+        def task():
+            try:
+                items = self.poster_browser.discoverer.search(query, site)
+                err = "" if items else "冇搵到結果"
+            except Exception as ex:
+                items, err = [], f"搜尋失敗: {ex}"
+            self.poster_browser.show_search_results(query, items, err)
+            self.search_status.value = f"找到 {len(items)} 條結果" if items else (err or "冇搵到結果")
+            if items and self.search_panel is not None:
+                _close_dialog(self.page, self.search_panel)
+            self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
+
+    # ------------------------------------------------------- playback
+    def play_url(self, url: str, title: str = ""):
+        """Open the player immediately and start playback in the background."""
+        url = (url or "").strip()
+        if not url:
+            self.status_text.value = "請輸入 URL"
+            self.page.update()
+            return
+        body = ft.Container(
+            width=860,
+            height=484,
+            bgcolor="black",
+            alignment=ft.Alignment.CENTER,
+            content=ft.Column(
+                [ft.ProgressRing(), ft.Text("正在準備播放...", color="white")],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                alignment=ft.MainAxisAlignment.CENTER,
+            ),
+        )
+        title_text = ft.Text(title or "播放", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
+        state = {"video": None}
+
+        def close(_e=None):
+            video = state.get("video")
+            if video is not None and hasattr(video, "pause"):
+                try:
+                    video.pause()
+                except Exception:
+                    pass
+            _close_dialog(self.page, dlg)
+
+        def download_this(_e=None):
+            close()
+            self.url_field.value = url
+            self._on_download(None)
+
+        def queue_this(_e=None):
+            self.queue.add(url)
+            self._refresh_queue()
+            _show_snack(self.page, f"已加入佇列: {title or url}")
+
+        dlg = ft.AlertDialog(
+            modal=False,
+            title=title_text,
+            content=body,
+            actions=[
+                ft.TextButton("下載", icon=ICONS.DOWNLOAD, on_click=download_this),
+                ft.TextButton("加入佇列", icon=ICONS.QUEUE if hasattr(ICONS, "QUEUE") else ICONS.ADD, on_click=queue_this),
+                ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
+            ],
+        )
+        _open_dialog(self.page, dlg)
+        self.page.update()
+
+        def fail(message: str):
+            body.content = ft.Column(
+                [
+                    ft.Icon(ICONS.ERROR_OUTLINE if hasattr(ICONS, "ERROR_OUTLINE") else ICONS.ERROR, color=COLORS.RED, size=40),
+                    ft.Text("播放失敗", color="white", size=18, weight=ft.FontWeight.BOLD),
+                    ft.Text(message, color="#dddddd", selectable=True, text_align=ft.TextAlign.CENTER),
+                ],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                alignment=ft.MainAxisAlignment.CENTER,
+            )
+            self.status_text.value = f"播放失敗: {message}"
+            self.page.update()
+
+        def task():
+            try:
+                pb = self.streamer.get_playback(url)
+            except Exception as ex:
+                fail(str(ex))
+                return
+            try:
+                from flet_video import Video, VideoMedia
+            except ImportError:
+                fail("請安裝 flet-video 以支援播放: pip install flet-video")
+                return
+            try:
+                kwargs = {}
+                if pb.get("audio"):
+                    from flet_video.types import VideoConfiguration
+                    # Separate audio stream: mpv plays it alongside the video via audio-file.
+                    kwargs["configuration"] = VideoConfiguration(mpv_properties={"audio-file": pb["audio"]})
+                media = VideoMedia(pb["video"], http_headers=pb.get("headers") or None)
+                video = Video(playlist=[media], expand=True, autoplay=True, **kwargs)
+                state["video"] = video
+                body.content = video
+                if pb.get("title"):
+                    title_text.value = pb["title"]
+                self.status_text.value = "播放中"
+                self.page.update()
+            except Exception as ex:
+                fail(str(ex))
+
+        threading.Thread(target=task, daemon=True).start()
+
+    # ------------------------------------------------------- poster home
+    def _save_interests(self, values):
+        s = self.settings
+        s.interests = list(values)
+        self.config.user_settings = s
+        self.settings = self.config.user_settings
+        if hasattr(self, "set_interests"):
+            self.set_interests.value = ", ".join(s.interests)
+
+    def _on_category_selected(self, e=None):
+        category = self.category_dropdown.value
+        if category and hasattr(self, "poster_browser"):
+            self.poster_browser.select_category(category)
+
+    def _poster_open(self, item):
+        """Details: fill the URL field, open the link panel and fetch info."""
+        self.url_field.value = item.url
+        self._open_link_panel()
+        self._on_fetch_info()
+
+    def _poster_download(self, item):
+        self.url_field.value = item.url
+        self.page.update()
+        self._on_download(None)
+
+    def _poster_queue(self, item):
+        self.url_field.value = item.url
+        self._on_add_queue(None)
+
+    def _poster_stream(self, item):
+        """Poster / hero click: play immediately."""
+        self.url_field.value = item.url
+        self.play_url(item.url, item.title)
 
     # ------------------------------------------------------- dubbing
     def _on_dub_progress(self, message: str, percent: float):
@@ -474,7 +741,11 @@ class YTVaultApp:
     def _on_stream(self, e):
         url = (self.url_field.value or "").strip()
         if not url:
+            self.status_text.value = "請輸入 URL"
+            self.page.update()
             return
+        self.play_url(url, self.current_info.title if self.current_info else "")
+        return
         self.status_text.value = "正在準備串流..."
         self.page.update()
 
@@ -538,6 +809,8 @@ class YTVaultApp:
             if name:
                 self.organizer.add_category(name)
                 self._refresh_categories()
+                self.poster_browser.refresh_sources()
+                self.page.update()
             _close_dialog(self.page, dlg)
 
         dlg = ft.AlertDialog(
@@ -566,6 +839,7 @@ class YTVaultApp:
         return self.category_dropdown.value or "Uncategorized"
 
     def _on_queue_start(self, e):
+        self.queue_status.value = "佇列開始下載" if self.queue.queue else "佇列係空，冇嘢可以開始"
         preset, audio_only = self._selected_format()
         self.queue.start(category=self._queue_category(), quality=preset.format_selector,
                          audio_only=audio_only, is_playlist=bool(self.playlist_switch.value),
@@ -574,6 +848,7 @@ class YTVaultApp:
 
     def _on_queue_stop(self, e):
         self.queue.stop()
+        self.queue_status.value = "已要求停止（會喺下一個項目前停下）"
         self._refresh_queue()
 
     def _on_queue_retry(self, e):
@@ -581,14 +856,17 @@ class YTVaultApp:
         self.queue.retry_failed(category=self._queue_category(), quality=preset.format_selector,
                                 audio_only=audio_only, is_playlist=bool(self.playlist_switch.value),
                                 format_id=preset.id)
+        self.queue_status.value = "已重新加入失敗項目（如有）"
         self._refresh_queue()
 
     def _on_queue_remove(self, index: int):
         self.queue.remove(index)
+        self.queue_status.value = "已從佇列移除"
         self._refresh_queue()
 
     def _on_queue_progress(self, message: str, percent: float):
         self.status_text.value = message
+        self.queue_status.value = message
         self._refresh_queue()
 
     def _refresh_queue(self):
@@ -747,6 +1025,12 @@ class YTVaultApp:
             value=s.tts_engine if s.tts_engine in ("edge", "qwen3") else "edge",
             width=200,
         )
+        self.set_interests = ft.TextField(
+            label="主頁興趣 / 主題（用逗號分隔）",
+            hint_text="例如：廣東歌, Python 教學, Minecraft",
+            value=", ".join(getattr(s, "interests", []) or []),
+            expand=True,
+        )
         self.settings_status = ft.Text("")
         return ft.Column([
             ft.Text("設定", size=18, weight=ft.FontWeight.BOLD),
@@ -756,6 +1040,7 @@ class YTVaultApp:
             ft.Row([self.set_sponsor, self.set_rate, self.set_fragments], wrap=True),
             ft.Row([self.set_speed, self.set_quick, self.set_tts], wrap=True),
             ft.Row([self.set_aria2c, self.set_playlist, self.set_skip_dup, self.set_dark], wrap=True),
+            ft.Row([self.set_interests]),
             ft.Row([ELEVATED_BUTTON("儲存設定", icon=ICONS.SAVE if hasattr(ICONS, "SAVE") else None, on_click=self._on_save_settings), self.settings_status]),
         ], scroll=ft.ScrollMode.AUTO, expand=True)
 
@@ -777,6 +1062,8 @@ class YTVaultApp:
         s.dark_mode = bool(self.set_dark.value)
         s.quick_format = self.set_quick.value or "best"
         s.tts_engine = self.set_tts.value or "edge"
+        from ytvault.core.discover import parse_interests
+        s.interests = parse_interests(self.set_interests.value or "")
         try:
             self.config.user_settings = s
             if s.base_download_path:
@@ -784,6 +1071,7 @@ class YTVaultApp:
             self.downloader.settings = s
             self.downloader.cookiefile = Path(s.cookiefile) if s.cookiefile else None
             self.playlist_switch.value = s.allow_playlist
+            self.poster_browser.reload(force=True)
             self.quality_dropdown.value = s.quick_format
             self.page.theme_mode = ft.ThemeMode.DARK if s.dark_mode else ft.ThemeMode.LIGHT
             self.settings_status.value = "已儲存（下載資料夾變更於下次啟動生效）"
