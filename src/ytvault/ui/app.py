@@ -1576,6 +1576,23 @@ class YTVaultApp:
     def _queue_category(self) -> str:
         return self.category_dropdown.value or "Uncategorized"
 
+    def _on_queue_progress(self, message: str, percent: float):
+        """Callback from DownloadQueue for progress updates."""
+        self.status_text.value = message
+        self.queue_status.value = message
+        self._queue_percent = percent
+        # Also update home-page bar when relevant
+        if percent is not None:
+            self.home_dl_bar.value = percent / 100.0
+            self.home_dl_status.value = message
+            self.home_dl_status.visible = True
+            self.home_dl_bar.visible = True
+        try:
+            self._refresh_queue()
+        except Exception:
+            pass
+        self.page.update()
+
     def _on_queue_start(self, e):
         self.queue_status.value = "佇列開始下載" if self.queue.queue else "佇列係空，冇嘢可以開始"
         preset, audio_only = self._selected_format()
