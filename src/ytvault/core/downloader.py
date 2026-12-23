@@ -79,6 +79,9 @@ def resilient_extract(url: str, base_opts: dict):
     if last:
         raise last
     return None
+
+
+class YTDownloader:
     """Handles downloading videos with yt-dlp, supporting categorization."""
 
     def __init__(
