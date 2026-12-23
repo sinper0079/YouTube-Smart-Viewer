@@ -583,8 +583,8 @@ class YTVaultApp:
                 except Exception:
                     sub_track = None
                 if sub_track:
-                    from flet_video.types import VideoSubtitleConfiguration
-                    kwargs["subtitle_configuration"] = VideoSubtitleConfiguration(tracks=[sub_track])
+                    # Correct API: subtitle_track (not configuration.tracks)
+                    kwargs["subtitle_track"] = sub_track
                 video = Video(playlist=[media], expand=True, autoplay=True, **kwargs)
                 state["video"] = video
                 body.content = video
@@ -1025,7 +1025,7 @@ class YTVaultApp:
                     from flet_video.types import VideoSubtitleConfiguration, VideoSubtitleTrack
                     if sub_path and sub_path.exists():
                         track = VideoSubtitleTrack(src=str(sub_path), title=sub_path.stem, language="und")
-                        kwargs["subtitle_configuration"] = VideoSubtitleConfiguration(tracks=[track])
+                        kwargs["subtitle_track"] = track
                 except Exception:
                     pass
                 media = VideoMedia(stream_url)
