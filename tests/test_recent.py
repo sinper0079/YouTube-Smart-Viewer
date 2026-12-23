@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ytvault.ui.app import _playback_subtitle_candidates
-from ytvault.ui.library_view import _thumbnail_url
+from ytvault.core.subtitle_select import playback_subtitle_candidates, thumbnail_url_from_filename
 from ytvault.core.queue_manager import DownloadQueue
 
 
@@ -21,7 +20,7 @@ class TestSubtitleCandidates:
             },
             "auto": {},
         }
-        langs = [lang for lang, ext, url in _playback_subtitle_candidates(subs)]
+        langs = [lang for lang, ext, url in playback_subtitle_candidates(subs)]
         assert langs[0] == "zh-Hant"
         assert "en" in langs
 
@@ -35,7 +34,7 @@ class TestSubtitleCandidates:
             },
             "auto": {},
         }
-        items = list(_playback_subtitle_candidates(subs))
+        items = list(playback_subtitle_candidates(subs))
         assert all(ext in ("vtt", "srt") for _, ext, _ in items)
         assert items[0][2] == "http://en.vtt"
 
@@ -44,26 +43,26 @@ class TestSubtitleCandidates:
             "manual": {"en": [{"ext": "vtt", "url": "http://manual.vtt"}]},
             "auto": {"en": [{"ext": "vtt", "url": "http://auto.vtt"}]},
         }
-        items = list(_playback_subtitle_candidates(subs))
+        items = list(playback_subtitle_candidates(subs))
         assert items[0][2] == "http://manual.vtt"
 
     def test_empty(self):
-        assert list(_playback_subtitle_candidates({"manual": {}, "auto": {}})) == []
+        assert list(playback_subtitle_candidates({"manual": {}, "auto": {}})) == []
 
 
 class TestThumbnailUrl:
     def test_extracts_youtube_id(self):
         p = Path("FreeCAD 26.3 is Finally OUT [XMDhQM24Y90].webm")
-        url = _thumbnail_url(p)
+        url = thumbnail_url_from_filename(p)
         assert url == "https://i.ytimg.com/vi/XMDhQM24Y90/mqdefault.jpg"
 
     def test_no_id_returns_none(self):
         p = Path("random video.mp4")
-        assert _thumbnail_url(p) is None
+        assert thumbnail_url_from_filename(p) is None
 
     def test_short_id_ignored(self):
         p = Path("clip [abc].mp4")
-        assert _thumbnail_url(p) is None
+        assert thumbnail_url_from_filename(p) is None
 
 
 class TestQueueHistory:

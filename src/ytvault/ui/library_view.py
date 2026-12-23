@@ -2,7 +2,6 @@
 Library view controls.
 """
 
-import re
 import flet as ft
 from pathlib import Path
 from typing import Callable, List
@@ -14,15 +13,7 @@ ICONS = ft.Icons if hasattr(ft, "Icons") else ft.icons
 _IMAGE_FIT = getattr(ft, "ImageFit", None) or getattr(ft, "BoxFit", None)
 _FIT_COVER = getattr(_IMAGE_FIT, "COVER", None) if _IMAGE_FIT else None
 
-_YT_ID_RE = re.compile(r"\[([A-Za-z0-9_-]{11})\]")
-
-
-def _thumbnail_url(path: Path) -> str | None:
-    """Return a YouTube thumbnail URL if the filename contains a video ID."""
-    m = _YT_ID_RE.search(path.stem)
-    if m:
-        return f"https://i.ytimg.com/vi/{m.group(1)}/mqdefault.jpg"
-    return None
+from ytvault.core.subtitle_select import thumbnail_url_from_filename as _thumbnail_url
 
 
 def _file_row(p: Path, on_play: Callable, on_delete: Callable) -> ft.Control:

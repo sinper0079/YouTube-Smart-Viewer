@@ -91,29 +91,11 @@ def _show_snack(page: ft.Page, message: str) -> None:
         page.update()
 
 
-# Languages tried for playback subtitles, in order: Chinese first, then English.
-_PLAYBACK_SUB_LANGS = ("zh-HK", "zh-Hant", "zh-TW", "zh", "yue", "en", "en-orig")
-# flet-video (mpv) can render VTT and SRT; YouTube lists json3 first, which it cannot.
-_PLAYBACK_SUB_EXTS = ("vtt", "srt")
-
-
-def _playback_subtitle_candidates(subs):
-    """Yield (lang, ext, url) for playable subtitle tracks, best first.
-
-    For each language: manual tracks before auto-generated ones, VTT before SRT.
-    """
-    manual = subs.get("manual") or {}
-    auto = subs.get("auto") or {}
-    seen = set()
-    for lang in _PLAYBACK_SUB_LANGS:
-        for tracks in (manual, auto):
-            formats = tracks.get(lang) or []
-            for ext in _PLAYBACK_SUB_EXTS:
-                for f in formats:
-                    sub_url = f.get("url")
-                    if (f.get("ext") or "").lower() == ext and sub_url and (lang, ext, sub_url) not in seen:
-                        seen.add((lang, ext, sub_url))
-                        yield lang, ext, sub_url
+from ytvault.core.subtitle_select import (
+    PLAYBACK_SUB_LANGS as _PLAYBACK_SUB_LANGS,
+    PLAYBACK_SUB_EXTS as _PLAYBACK_SUB_EXTS,
+    playback_subtitle_candidates as _playback_subtitle_candidates,
+)
 
 
 def _fetch_playback_subtitle(subs, cache_key: str, dest_dir: Optional[Path] = None, url: str = "", downloader=None, prefer_langs=None) -> Optional[tuple]:
