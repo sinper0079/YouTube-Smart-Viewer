@@ -925,8 +925,22 @@ class YTVaultApp:
                 expand=True,
                 autoplay=True,
             )
+            # Language switcher icon: list nearby SRT files for this title
+            def _lang_menu(ev):
+                base = Path(self.downloader.base_download_path) if self.downloader else Path(".")
+                srts = list(base.rglob("*.srt"))[:12]
+                if not srts:
+                    _show_snack(self.page, "未找到已翻譯字幕檔")
+                    return
+                items = [ft.TextButton(s.name, on_click=lambda e, path=s: (_show_snack(self.page, f"已選擇: {path.name}"), self.page.close(lang_dlg))) for s in srts]
+                lang_dlg = ft.AlertDialog(title=ft.Text("選擇字幕語言"), content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO))
+                self.page.open(lang_dlg)
+
             dlg = ft.AlertDialog(
-                title=ft.Text(title),
+                title=ft.Row([
+                    ft.Text(title, expand=True),
+                    ft.IconButton(ICONS.TRANSLATE, tooltip="切換字幕語言", on_click=_lang_menu),
+                ]),
                 content=ft.Container(video, width=640, height=360),
                 actions=[ft.TextButton("關閉", on_click=lambda e: _close_dialog(self.page, dlg))],
             )

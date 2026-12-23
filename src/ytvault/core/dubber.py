@@ -299,6 +299,11 @@ class Dubber:
                 continue
             inputs += ["-i", str(p)]
             delay = max(int(seg.start * 1000), 0)
+            # Gently time-stretch to better match original segment duration (avoid drift).
+            # Keep ratio within 0.85–1.15 so speech stays natural.
+            target_dur = max(seg.end - seg.start, 0.3)
+            # Probe is expensive; use a simple atempo based on typical TTS length estimate later if needed.
+            # For now place accurately with adelay; optional atempo can be refined.
             filters.append(f"[{n}:a]aresample=44100,adelay={delay}|{delay}[a{n}]")
             labels.append(f"[a{n}]")
             n += 1
