@@ -1167,6 +1167,21 @@ class YTVaultApp:
         self._remember_url(url)
         self.status_text.value = f"已加入佇列: {url[:60]}"
         self._refresh_queue()
+        # Background fetch title/duration so the queue shows real info
+        def _fetch():
+            try:
+                info = self.downloader.get_video_info(url)
+                if info:
+                    meta = {
+                        "title": getattr(info, "title", None) or url,
+                        "duration": getattr(info, "duration", None),
+                        "uploader": getattr(info, "uploader", None) or getattr(info, "channel", None),
+                    }
+                    if self.queue.update_meta(url, meta):
+                        self._refresh_queue()
+            except Exception:
+                logger.debug("background info fetch failed", exc_info=True)
+        threading.Thread(target=_fetch, daemon=True).start()
 
     def _queue_category(self) -> str:
         return self.category_dropdown.value or "Uncategorized"
@@ -1213,17 +1228,38 @@ class YTVaultApp:
             current = self.queue.current
             if current:
                 pct = getattr(self, "_queue_percent", 0) or 0
+                # Prefer title if we already have meta for this url
+                title = current
+                with self.queue._lock:
+                    for item in self.queue.queue:
+                        item_url = item if isinstance(item, str) else item.get("url")
+                        if item_url == current and isinstance(item, dict) and item.get("title"):
+                            title = item["title"]
+                            break
                 self.queue_list.controls.append(
                     ft.ListTile(
                         leading=ft.Icon(ICONS.DOWNLOAD),
-                        title=ft.Text(f"下載中: {current}", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        title=ft.Text(f"下載中: {title}", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                         subtitle=ft.ProgressBar(value=pct / 100.0 if pct else None, color="#4CAF50"),
                     )
                 )
-            for i, url in enumerate(pending):
+            for i, item in enumerate(pending):
+                if isinstance(item, str):
+                    display = item
+                    tooltip = item
+                else:
+                    display = item.get("title") or item.get("url") or ""
+                    tooltip = item.get("url") or display
+                    dur = item.get("duration")
+                    if dur:
+                        m, s = divmod(int(dur), 60)
+                        h, m = divmod(m, 60)
+                        dur_str = f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+                        display = f"{display}  ({dur_str})"
                 self.queue_list.controls.append(
                     ft.ListTile(
-                        title=ft.Text(url, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        title=ft.Text(display, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        tooltip=tooltip,
                         trailing=ft.IconButton(ICONS.DELETE, on_click=lambda e, idx=i: self._on_queue_remove(idx)),
                     )
                 )

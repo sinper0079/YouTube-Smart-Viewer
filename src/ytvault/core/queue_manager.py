@@ -42,13 +42,31 @@ class DownloadQueue:
         except Exception as e:
             logger.error(f"Failed to save history: {e}")
 
-    def add(self, url: str) -> None:
+    def add(self, url: str, meta: Optional[dict] = None) -> None:
         if not url:
             return
         with self._lock:
-            if url not in self.queue:
-                self.queue.append(url)
-                logger.info(f"Added to queue: {url}")
+            # Avoid duplicates (check both plain strings and dicts)
+            existing = [item if isinstance(item, str) else item.get("url") for item in self.queue]
+            if url in existing:
+                return
+            item = {"url": url, "title": url, "duration": None, "uploader": None}
+            if meta:
+                item.update({k: v for k, v in meta.items() if v is not None})
+            self.queue.append(item)
+            logger.info(f"Added to queue: {url}")
+
+    def update_meta(self, url: str, meta: dict) -> bool:
+        """Update metadata of a pending queue item. Returns True if found."""
+        with self._lock:
+            for i, item in enumerate(self.queue):
+                item_url = item if isinstance(item, str) else item.get("url")
+                if item_url == url:
+                    if isinstance(item, str):
+                        self.queue[i] = {"url": url, "title": url}
+                    self.queue[i].update({k: v for k, v in meta.items() if v is not None})
+                    return True
+        return False
 
     def remove(self, index: int) -> None:
         with self._lock:
@@ -92,31 +110,35 @@ class DownloadQueue:
                 with self._lock:
                     if not self.queue or not self.running:
                         break
-                    url = self.queue.pop(0)
+                    item = self.queue.pop(0)
+                    url = item if isinstance(item, str) else item.get("url")
                     self.current = url
-                # Fetch metadata early so history and progress can show title/duration
+                # Use pre-fetched meta if available, otherwise fetch now
                 meta = {"title": url}
-                try:
-                    info = self.downloader.get_video_info(url)
-                    if info:
-                        meta = {
-                            "title": getattr(info, "title", None) or url,
-                            "duration": getattr(info, "duration", None),
-                            "uploader": getattr(info, "uploader", None),
-                        }
-                except Exception as ex:
-                    logger.debug("get_video_info failed for history: %s", ex)
-                    # Light fallback: extract_flat for title only
+                if isinstance(item, dict):
+                    meta.update({k: v for k, v in item.items() if k != "url" and v is not None})
+                if meta.get("title") == url or not meta.get("title"):
                     try:
-                        from yt_dlp import YoutubeDL
-                        with YoutubeDL({"quiet": True, "extract_flat": True, "skip_download": True}) as ydl:
-                            flat = ydl.extract_info(url, download=False) or {}
-                        if flat.get("title"):
-                            meta["title"] = flat["title"]
-                        if flat.get("duration"):
-                            meta["duration"] = flat["duration"]
-                    except Exception:
-                        pass
+                        info = self.downloader.get_video_info(url)
+                        if info:
+                            meta = {
+                                "title": getattr(info, "title", None) or url,
+                                "duration": getattr(info, "duration", None),
+                                "uploader": getattr(info, "uploader", None),
+                            }
+                    except Exception as ex:
+                        logger.debug("get_video_info failed for history: %s", ex)
+                        # Light fallback: extract_flat for title only
+                        try:
+                            from yt_dlp import YoutubeDL
+                            with YoutubeDL({"quiet": True, "extract_flat": True, "skip_download": True}) as ydl:
+                                flat = ydl.extract_info(url, download=False) or {}
+                            if flat.get("title"):
+                                meta["title"] = flat["title"]
+                            if flat.get("duration"):
+                                meta["duration"] = flat["duration"]
+                        except Exception:
+                            pass
                 title_short = (meta.get("title") or url)[:60]
                 if self.on_progress:
                     self.on_progress(f"正在下載: {title_short}", 0)
