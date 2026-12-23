@@ -1241,52 +1241,91 @@ class YTVaultApp:
         audio_only = bool(self.audio_only_switch.value) or preset.audio_only
         return preset, audio_only
 
+    def _ask_quality_then(self, action_name: str, callback):
+        """Show a TubeMate-style quality picker, then call callback(preset, audio_only)."""
+        options = [
+            ("1080", "1080p (Full HD)", False),
+            ("720", "720p (HD)", False),
+            ("480", "480p", False),
+            ("360", "360p", False),
+            ("240", "240p", False),
+            ("mp3", "純音軌 (MP3)", True),
+            ("flac", "純音軌 (FLAC 無損)", True),
+        ]
+        def pick(fmt_id, is_audio):
+            def _do(e):
+                self.page.close(dlg)
+                preset = get_format(fmt_id)
+                if hasattr(self, "quality_dropdown"):
+                    self.quality_dropdown.value = fmt_id
+                if hasattr(self, "audio_only_switch"):
+                    self.audio_only_switch.value = is_audio
+                self.page.update()
+                callback(preset, is_audio)
+            return _do
+
+        items = []
+        for fmt_id, label, is_audio in options:
+            icon = ICONS.MUSIC_NOTE if is_audio else (ICONS.VIDEO_FILE if hasattr(ICONS, "VIDEO_FILE") else ICONS.DOWNLOAD)
+            items.append(
+                ft.ListTile(
+                    leading=ft.Icon(icon),
+                    title=ft.Text(label),
+                    on_click=pick(fmt_id, is_audio),
+                )
+            )
+        dlg = ft.AlertDialog(
+            title=ft.Text(f"{action_name} — 選擇品質"),
+            content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=340),
+            actions=[ft.TextButton("取消", on_click=lambda e: self.page.close(dlg))],
+        )
+        self.page.open(dlg)
+
     def _on_download(self, e):
         url = (self.url_field.value or "").strip()
         if not url:
             return
-        # Always decide category from URL site
-        category = self._suggest_category_for_url(url)
-        if category not in [o.key for o in self.category_dropdown.options]:
-            self.organizer.add_category(category)
-            self._refresh_categories()
-        self.category_dropdown.value = category
-        preset, audio_only = self._selected_format()
-        is_playlist = bool(self.playlist_switch.value)
-        self.progress_bar.visible = True
-        self.progress_bar.value = 0
-        self.status_text.value = "開始下載..."
-        # Home-page visible feedback (works even when link panel is closed)
-        self.home_dl_status.value = f"開始下載 · {category or '未分類'} · {url[:50]}"
-        self.home_dl_status.visible = True
-        self.home_dl_bar.value = 0
-        self.home_dl_bar.visible = True
-        _show_snack(self.page, "已開始下載，進度顯示喺下載佇列")
-        self.page.update()
+        def proceed(preset, audio_only):
+            category = self._suggest_category_for_url(url)
+            if category not in [o.key for o in self.category_dropdown.options]:
+                self.organizer.add_category(category)
+                self._refresh_categories()
+            self.category_dropdown.value = category
+            is_playlist = bool(self.playlist_switch.value)
+            self.progress_bar.visible = True
+            self.progress_bar.value = 0
+            self.status_text.value = f"開始下載 ({preset.label})..."
+            self.home_dl_status.value = f"開始下載 · {preset.label} · {category or '未分類'} · {url[:40]}"
+            self.home_dl_status.visible = True
+            self.home_dl_bar.value = 0
+            self.home_dl_bar.visible = True
+            _show_snack(self.page, f"已開始下載 {preset.label}")
+            self.page.update()
 
-        def task():
-            try:
-                result_path = self.downloader.download(
-                    url,
-                    category=category,
-                    quality=preset.format_selector,
-                    audio_only=audio_only,
-                    is_playlist=is_playlist,
-                    format_id=preset.id,
-                )
-                self.status_text.value = f"下載完成: {result_path.name}"
-                self._remember_url(url, self.current_info.title if self.current_info else "")
-                self._refresh_library()
-            except Exception as ex:
-                self.status_text.value = f"下載失敗: {ex}"
-                self.home_dl_status.value = f"下載失敗: {ex}"
-                self.home_dl_status.visible = True
-            finally:
-                self.progress_bar.visible = False
-                # Keep home status visible for a moment so user sees the result
-                self.page.update()
+            def task():
+                try:
+                    result_path = self.downloader.download(
+                        url,
+                        category=category,
+                        quality=preset.format_selector,
+                        audio_only=audio_only,
+                        is_playlist=is_playlist,
+                        format_id=preset.id,
+                    )
+                    self.status_text.value = f"下載完成: {result_path.name}"
+                    self._remember_url(url, self.current_info.title if self.current_info else "")
+                    self._refresh_library()
+                except Exception as ex:
+                    self.status_text.value = f"下載失敗: {ex}"
+                    self.home_dl_status.value = f"下載失敗: {ex}"
+                    self.home_dl_status.visible = True
+                finally:
+                    self.progress_bar.visible = False
+                    self.page.update()
 
-        threading.Thread(target=task, daemon=True).start()
+            threading.Thread(target=task, daemon=True).start()
+
+        self._ask_quality_then("下載", proceed)
 
     def _on_stream(self, e):
         url = (self.url_field.value or "").strip()
@@ -1429,25 +1468,29 @@ class YTVaultApp:
             self.status_text.value = "請輸入 URL"
             self.page.update()
             return
-        self.queue.add(url)
-        self._remember_url(url)
-        self.status_text.value = f"已加入佇列: {url[:60]}"
-        self._refresh_queue()
-        # Background fetch title/duration so the queue shows real info
-        def _fetch():
-            try:
-                info = self.downloader.get_video_info(url)
-                if info:
-                    meta = {
-                        "title": getattr(info, "title", None) or url,
-                        "duration": getattr(info, "duration", None),
-                        "uploader": getattr(info, "uploader", None) or getattr(info, "channel", None),
-                    }
-                    if self.queue.update_meta(url, meta):
-                        self._refresh_queue()
-            except Exception:
-                logger.debug("background info fetch failed", exc_info=True)
-        threading.Thread(target=_fetch, daemon=True).start()
+
+        def proceed(preset, audio_only):
+            meta = {"quality": preset.id, "quality_label": preset.label, "audio_only": audio_only}
+            self.queue.add(url, meta)
+            self._remember_url(url)
+            self.status_text.value = f"已加入佇列 ({preset.label}): {url[:50]}"
+            self._refresh_queue()
+            def _fetch():
+                try:
+                    info = self.downloader.get_video_info(url)
+                    if info:
+                        meta_update = {
+                            "title": getattr(info, "title", None) or url,
+                            "duration": getattr(info, "duration", None),
+                            "uploader": getattr(info, "uploader", None) or getattr(info, "channel", None),
+                        }
+                        if self.queue.update_meta(url, meta_update):
+                            self._refresh_queue()
+                except Exception:
+                    logger.debug("background info fetch failed", exc_info=True)
+            threading.Thread(target=_fetch, daemon=True).start()
+
+        self._ask_quality_then("加入佇列", proceed)
 
     def _queue_category(self) -> str:
         return self.category_dropdown.value or "Uncategorized"
@@ -1528,6 +1571,9 @@ class YTVaultApp:
                 else:
                     display = item.get("title") or item.get("url") or ""
                     tooltip = item.get("url") or display
+                    qlabel = item.get("quality_label")
+                    if qlabel:
+                        display = f"{display}  ·  {qlabel}"
                     dur = item.get("duration")
                     if dur:
                         m, s = divmod(int(dur), 60)
