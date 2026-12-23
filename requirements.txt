@@ -1,5 +1,6 @@
 flet>=0.25.0
 yt-dlp>=2024.1.0
+yt-dlp-ejs
 # Recommended for in-app video player
 flet-video
 # Dubbing pipeline

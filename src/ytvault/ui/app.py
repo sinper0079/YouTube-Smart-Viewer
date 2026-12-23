@@ -77,6 +77,74 @@ def _show_snack(page: ft.Page, message: str) -> None:
         page.update()
 
 
+# Languages tried for playback subtitles, in order: Chinese first, then English.
+_PLAYBACK_SUB_LANGS = ("zh-HK", "zh-Hant", "zh-TW", "zh", "yue", "en", "en-orig")
+# flet-video (mpv) can render VTT and SRT; YouTube lists json3 first, which it cannot.
+_PLAYBACK_SUB_EXTS = ("vtt", "srt")
+
+
+def _playback_subtitle_candidates(subs):
+    """Yield (lang, ext, url) for playable subtitle tracks, best first.
+
+    For each language: manual tracks before auto-generated ones, VTT before SRT.
+    """
+    manual = subs.get("manual") or {}
+    auto = subs.get("auto") or {}
+    seen = set()
+    for lang in _PLAYBACK_SUB_LANGS:
+        for tracks in (manual, auto):
+            formats = tracks.get(lang) or []
+            for ext in _PLAYBACK_SUB_EXTS:
+                for f in formats:
+                    sub_url = f.get("url")
+                    if (f.get("ext") or "").lower() == ext and sub_url and (lang, ext, sub_url) not in seen:
+                        seen.add((lang, ext, sub_url))
+                        yield lang, ext, sub_url
+
+
+def _fetch_playback_subtitle(subs, cache_key: str, dest_dir: Optional[Path] = None) -> Optional[tuple]:
+    """Download the best playback subtitle to a local file.
+
+    Returns (path, lang) or None. If a Chinese track fails (e.g. HTTP 429),
+    the next candidate is tried, ending with English. Never raises.
+    """
+    import hashlib
+    import tempfile
+    import urllib.error
+    import urllib.request
+
+    try:
+        dest_dir = Path(dest_dir) if dest_dir else Path(tempfile.gettempdir()) / "ytvault_playback_subs"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        safe_key = hashlib.sha1(cache_key.encode("utf-8")).hexdigest()[:16]
+        failed_langs = set()
+        for lang, ext, sub_url in _playback_subtitle_candidates(subs):
+            if lang in failed_langs:
+                continue
+            dest = dest_dir / f"{safe_key}.{lang}.{ext}"
+            try:
+                if dest.exists() and dest.stat().st_size > 0:
+                    return dest, lang
+                req = urllib.request.Request(sub_url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    data = resp.read()
+                if b"-->" not in data:
+                    raise ValueError("response does not look like a subtitle file")
+                dest.write_bytes(data)
+                logger.info("playback subtitle saved: %s (%s, %s)", dest, lang, ext)
+                return dest, lang
+            except urllib.error.HTTPError as ex:
+                logger.warning("playback subtitle %s/%s failed: HTTP %s", lang, ext, ex.code)
+                if ex.code == 429:
+                    # Rate limited: other formats of the same language will fail too.
+                    failed_langs.add(lang)
+            except Exception as ex:
+                logger.warning("playback subtitle %s/%s failed: %s", lang, ext, ex)
+    except Exception:
+        logger.warning("playback subtitle lookup failed", exc_info=True)
+    return None
+
+
 class YTVaultApp:
     def __init__(self, page: ft.Page):
         self.page = page
@@ -579,23 +647,21 @@ class YTVaultApp:
                     # Separate audio stream: mpv plays it alongside the video via audio-file.
                     kwargs["configuration"] = VideoConfiguration(mpv_properties={"audio-file": pb["audio"]})
                 media = VideoMedia(pb["video"], http_headers=pb.get("headers") or None)
-                # Try to load a subtitle track (prefer zh-HK / zh / en)
+                # Load a subtitle track (prefer zh-HK / zh / en).
+                # Pick VTT/SRT (not json3), save it locally, and fall back to English
+                # if the Chinese track cannot be downloaded (e.g. HTTP 429).
                 sub_track = None
                 try:
                     from flet_video.types import VideoSubtitleTrack
                     subs = self.downloader.list_subtitles(url)
-                    # Prefer manual, then auto; prefer Cantonese/Chinese/English
-                    chosen = None
-                    for lang in ("zh-HK", "zh-Hant", "zh", "yue", "en"):
-                        if lang in (subs.get("manual") or {}):
-                            chosen = (subs["manual"][lang][0].get("url"), lang)
-                            break
-                        if lang in (subs.get("auto") or {}):
-                            chosen = (subs["auto"][lang][0].get("url"), lang)
-                            break
-                    if chosen and chosen[0]:
-                        sub_track = VideoSubtitleTrack(src=chosen[0], title=chosen[1], language=chosen[1])
+                    fetched = _fetch_playback_subtitle(subs, url)
+                    if fetched:
+                        sub_path, sub_lang = fetched
+                        sub_track = VideoSubtitleTrack(src=str(sub_path), title=sub_lang, language=sub_lang)
+                    else:
+                        logger.warning("no playable subtitle for %s", url)
                 except Exception:
+                    logger.warning("playback subtitle failed for %s", url, exc_info=True)
                     sub_track = None
                 if sub_track:
                     # Correct API: subtitle_track (not configuration.tracks)
