@@ -148,12 +148,17 @@ def build_library_view(
             body_items.append(_list_item(p, on_play, on_delete, size))
         body = ft.ListView(controls=body_items, expand=True, spacing=4)
 
-    return ft.Column([
-        ft.Row([
-            ft.Text("已下載", size=18, weight=ft.FontWeight.BOLD, expand=True),
-            ft.Text(mode_label, size=12),
-            mode_btn,
-        ]),
-        search_field,
-        body,
-    ], expand=True)
+    return ft.Column(
+        [
+            ft.Row([
+                ft.Text("已下載", size=18, weight=ft.FontWeight.BOLD, expand=True),
+                ft.Text(mode_label, size=12),
+                mode_btn,
+            ]),
+            search_field,
+            body,
+        ],
+        expand=True,
+        alignment=ft.MainAxisAlignment.START,
+        spacing=8,
+    )

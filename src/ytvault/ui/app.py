@@ -388,7 +388,7 @@ class YTVaultApp:
             expand=True,
         )
 
-        self.library_container = ft.Container(expand=True)
+        self.library_container = ft.Container(expand=True, alignment=ft.Alignment.TOP_LEFT)
         self.library_layout = "list"
         self.library_size = "medium"
         self._rebuild_library_view()
