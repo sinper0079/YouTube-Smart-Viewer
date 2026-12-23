@@ -26,8 +26,11 @@ CARD_BG = "#1f1f1f"
 CARD_HOVER = "#2a2a2a"
 ACCENT = "#E50914"
 MUTED = "#b3b3b3"
-POSTER_W = 220
-POSTER_H = 124
+POSTER_SIZES = {
+    "small": (160, 90),
+    "medium": (220, 124),
+    "large": (320, 180),
+}
 
 
 def _image(src: str, width: int, height: int) -> ft.Control:
@@ -81,6 +84,7 @@ class PosterBrowser:
         self.discoverer = discoverer or dc.Discoverer()
         self.header_actions = list(header_actions or [])
 
+        self.poster_size = "medium"
         self.sources: List[dc.Source] = []
         self.current_key = "foryou"
         self._generation = 0
@@ -108,6 +112,7 @@ class PosterBrowser:
                             self.loading_ring,
                             self.status_text,
                             *self.header_actions,
+                            ft.TextButton("中", tooltip="切換大 / 中 / 細", on_click=self._cycle_size),
                             ft.IconButton(ICONS.REFRESH, tooltip="重新載入", icon_color="white",
                                           on_click=lambda e: self.reload(force=True)),
                         ],
@@ -316,10 +321,24 @@ class PosterBrowser:
         self.fallback.padding = 12
         self.fallback.border_radius = 8
 
-    # ------------------------------------------------------------ widgets
+    def _dims(self):
+        return POSTER_SIZES.get(self.poster_size, POSTER_SIZES["medium"])
+
+    def _cycle_size(self, _e=None):
+        order = ["small", "medium", "large"]
+        labels = {"small": "細", "medium": "中", "large": "大"}
+        nxt = order[(order.index(self.poster_size) + 1) % 3] if self.poster_size in order else "medium"
+        self.poster_size = nxt
+        # Update the button label
+        for c in self.root.content.controls[0].controls:
+            if isinstance(c, ft.TextButton) and c.tooltip and "大" in (c.tooltip or ""):
+                c.text = labels[nxt]
+                break
+        self.reload()
     def _placeholder_row(self, title: str) -> ft.Control:
+        w, h = self._dims()
         cards = [
-            ft.Container(width=POSTER_W, height=POSTER_H, bgcolor="#262626", border_radius=6)
+            ft.Container(width=w, height=h, bgcolor="#262626", border_radius=6)
             for _ in range(5)
         ]
         return ft.Column(
@@ -362,7 +381,8 @@ class PosterBrowser:
             right=4,
             top=4,
         )
-        thumb_img = _image(item.thumbnail, POSTER_W, POSTER_H)
+        w, h = self._dims()
+        thumb_img = _image(item.thumbnail, w, h)
         # Higher-res variant for hover preview (same size, different frame)
         hover_src = None
         if item.thumbnail and "i.ytimg.com" in (item.thumbnail or ""):
@@ -393,11 +413,11 @@ class PosterBrowser:
                              clip_behavior=ft.ClipBehavior.ANTI_ALIAS),
                 badge,
             ],
-            width=POSTER_W,
-            height=POSTER_H,
+            width=w,
+            height=h,
         )
         return ft.Container(
-            width=POSTER_W,
+            width=w,
             bgcolor=CARD_BG,
             border_radius=6,
             padding=0,
