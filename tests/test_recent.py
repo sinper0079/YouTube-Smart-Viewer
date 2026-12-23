@@ -113,8 +113,9 @@ class TestLibraryLayout:
 
     def test_thumb_sizes_increase(self):
         assert LIBRARY_THUMB["small"][0] < LIBRARY_THUMB["medium"][0] < LIBRARY_THUMB["large"][0]
+        assert LIBRARY_THUMB["large"][0] >= 480
 
     def test_grid_columns(self):
         assert LIBRARY_GRID_RUNS["small"] == 4
-        assert LIBRARY_GRID_RUNS["medium"] == 3
-        assert LIBRARY_GRID_RUNS["large"] == 2
+        assert LIBRARY_GRID_RUNS["medium"] == 2
+        assert LIBRARY_GRID_RUNS["large"] == 1

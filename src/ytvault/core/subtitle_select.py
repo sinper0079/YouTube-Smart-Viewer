@@ -20,8 +20,8 @@ LIBRARY_MODES = [
     ("grid", "medium"),
     ("grid", "large"),
 ]
-LIBRARY_THUMB = {"small": (120, 68), "medium": (200, 112), "large": (320, 180)}
-LIBRARY_GRID_RUNS = {"small": 4, "medium": 3, "large": 2}
+LIBRARY_THUMB = {"small": (180, 100), "medium": (320, 180), "large": (520, 292)}
+LIBRARY_GRID_RUNS = {"small": 4, "medium": 2, "large": 1}
 
 
 def playback_subtitle_candidates(subs) -> Iterator[Tuple[str, str, str]]:

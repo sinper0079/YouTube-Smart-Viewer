@@ -113,52 +113,52 @@ def build_library_view(
         expand=True,
     )
 
-    def cycle(_e=None):
-        if on_mode_change is None:
-            return
-        try:
-            idx = _MODES.index((layout, size))
-        except ValueError:
-            idx = 0
-        nxt = _MODES[(idx + 1) % len(_MODES)]
-        on_mode_change(*nxt)
+    def toggle_layout(_e=None):
+        if on_mode_change:
+            on_mode_change("grid" if layout == "list" else "list", size)
 
-    mode_label = f"{'列表' if layout == 'list' else '格仔'} · {'細' if size == 'small' else '中' if size == 'medium' else '大'}"
-    mode_btn = ft.IconButton(
-        ICONS.GRID_VIEW if hasattr(ICONS, "GRID_VIEW") and layout == "list" else (ICONS.LIST if hasattr(ICONS, "LIST") else ICONS.MENU),
-        tooltip=f"切換排列（而家：{mode_label}）",
-        on_click=cycle,
+    def cycle_size(_e=None):
+        if on_mode_change:
+            order = ["small", "medium", "large"]
+            nxt = order[(order.index(size) + 1) % 3] if size in order else "medium"
+            on_mode_change(layout, nxt)
+
+    size_label = {"small": "細", "medium": "中", "large": "大"}.get(size, size)
+    layout_btn = ft.IconButton(
+        ICONS.GRID_VIEW if hasattr(ICONS, "GRID_VIEW") and layout == "list" else (ICONS.VIEW_LIST if hasattr(ICONS, "VIEW_LIST") else ICONS.LIST),
+        tooltip="切換列表 / 格仔",
+        on_click=toggle_layout,
     )
+    size_btn = ft.TextButton(size_label, tooltip="切換大 / 中 / 細", on_click=cycle_size)
 
-    body_items = []
     shown = files[:40]
+    items = []
     if layout == "grid":
-        runs = _GRID_RUNS.get(size, 3)
+        runs = _GRID_RUNS.get(size, 2)
         row = []
         for p in shown:
             row.append(_grid_item(p, on_play, on_delete, size))
             if len(row) == runs:
-                body_items.append(ft.Row(row, spacing=8, wrap=False))
+                items.append(ft.Row(row, spacing=12))
                 row = []
         if row:
-            body_items.append(ft.Row(row, spacing=8))
-        body = ft.ListView(controls=body_items, expand=True, spacing=8)
+            items.append(ft.Row(row, spacing=12))
     else:
         for p in shown:
-            body_items.append(_list_item(p, on_play, on_delete, size))
-        body = ft.ListView(controls=body_items, expand=True, spacing=4)
+            items.append(_list_item(p, on_play, on_delete, size))
 
+    # Single scroll column so items sit directly under the search bar
     return ft.Column(
         [
             ft.Row([
                 ft.Text("已下載", size=18, weight=ft.FontWeight.BOLD, expand=True),
-                ft.Text(mode_label, size=12),
-                mode_btn,
+                size_btn,
+                layout_btn,
             ]),
             search_field,
-            body,
+            *items,
         ],
+        scroll=ft.ScrollMode.AUTO,
         expand=True,
-        alignment=ft.MainAxisAlignment.START,
-        spacing=8,
+        spacing=6,
     )
