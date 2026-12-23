@@ -48,31 +48,36 @@ COLORS = ft.Colors if hasattr(ft, "Colors") else ft.colors
 
 def _open_dialog(page: ft.Page, dlg) -> None:
     """Open a dialog in a Flet-version-compatible way."""
+    dlg.open = True
     if hasattr(page, "show_dialog"):
-        page.show_dialog(dlg)
-    elif hasattr(page, "open"):
-        page.open(dlg)
-    else:
-        dlg.open = True
-        page.dialog = dlg
-        page.update()
+        try:
+            page.show_dialog(dlg)
+            return
+        except Exception:
+            pass
+    if hasattr(page, "open"):
+        try:
+            page.open(dlg)
+            return
+        except Exception:
+            pass
+    page.dialog = dlg
+    page.update()
 
 
 def _close_dialog(page: ft.Page, dlg) -> None:
     """Close a dialog in a Flet-version-compatible way."""
+    dlg.open = False
     if hasattr(page, "pop_dialog"):
         try:
             page.pop_dialog()
-            return
         except Exception:
             pass
     if hasattr(page, "close"):
         try:
             page.close(dlg)
-            return
         except Exception:
             pass
-    dlg.open = False
     page.update()
 
 
@@ -1432,13 +1437,14 @@ class YTVaultApp:
         ]
         def pick(fmt_id, is_audio):
             def _do(e):
+                # Close first, then run the download
+                dlg.open = False
                 _close_dialog(self.page, dlg)
                 preset = get_format(fmt_id)
                 if hasattr(self, "quality_dropdown"):
                     self.quality_dropdown.value = fmt_id
                 if hasattr(self, "audio_only_switch"):
                     self.audio_only_switch.value = is_audio
-                self.page.update()
                 callback(preset, is_audio)
             return _do
 
@@ -1446,13 +1452,13 @@ class YTVaultApp:
         for fmt_id, label, is_audio in options:
             icon = ICONS.MUSIC_NOTE if is_audio else (ICONS.VIDEO_FILE if hasattr(ICONS, "VIDEO_FILE") else ICONS.DOWNLOAD)
             items.append(
-                ft.ListTile(
-                    leading=ft.Icon(icon),
-                    title=ft.Text(label),
+                ft.TextButton(
+                    content=ft.Row([ft.Icon(icon), ft.Text(label)]),
                     on_click=pick(fmt_id, is_audio),
                 )
             )
         dlg = ft.AlertDialog(
+            modal=True,
             title=ft.Text(f"{action_name} — 選擇品質"),
             content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=340),
             actions=[ft.TextButton("取消", on_click=lambda e: _close_dialog(self.page, dlg))],
