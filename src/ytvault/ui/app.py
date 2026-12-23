@@ -572,8 +572,27 @@ class YTVaultApp:
             logger.debug("local video lookup failed", exc_info=True)
         return None
 
-    def _play_local_in_player(self, path: Path, title: str = ""):
-        """Play a downloaded file inside the same player dialog used for streaming."""
+    def _probe_video_info(self, path: Path) -> str:
+        """Return a short resolution / duration string for a local file."""
+        try:
+            import subprocess
+            r = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                 "-show_entries", "stream=width,height,duration",
+                 "-of", "csv=p=0", str(path)],
+                capture_output=True, text=True, timeout=8,
+            )
+            if r.returncode == 0 and r.stdout.strip():
+                parts = r.stdout.strip().split(",")
+                if len(parts) >= 2:
+                    w, h = parts[0], parts[1]
+                    return f"{w}x{h}"
+        except Exception:
+            pass
+        return "本地檔案"
+
+    def _play_local_in_player(self, path: Path, title: str = "", url: str = ""):
+        """Play a downloaded file with info, subtitle controls, and on-demand subtitle download."""
         body = ft.Container(
             width=860,
             height=484,
@@ -586,7 +605,8 @@ class YTVaultApp:
             ),
         )
         title_text = ft.Text(title or path.stem, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
-        state = {"video": None}
+        info_text = ft.Text(self._probe_video_info(path), size=12, color=COLORS.GREEN)
+        state = {"video": None, "sub_path": None}
 
         def close(_e=None):
             video = state.get("video")
@@ -604,12 +624,88 @@ class YTVaultApp:
             _close_dialog(self.page, dlg)
             self.page.on_keyboard_event = None
 
+        def rebuild_video(sub_path=None):
+            from flet_video import Video, VideoMedia
+            from flet_video.types import VideoSubtitleTrack
+            kwargs = {}
+            if sub_path and Path(sub_path).exists():
+                kwargs["subtitle_track"] = VideoSubtitleTrack(
+                    src=str(sub_path), title=Path(sub_path).stem, language="und"
+                )
+                state["sub_path"] = sub_path
+            media = VideoMedia(str(path))
+            video = Video(playlist=[media], expand=True, autoplay=True, **kwargs)
+            state["video"] = video
+            body.content = video
+            self.page.update()
+
+        sub_btn = ft.TextButton("字幕", icon=ICONS.SUBTITLES if hasattr(ICONS, "SUBTITLES") else ICONS.TEXT_FIELDS)
+
+        def open_sub_menu(_e=None):
+            # Collect local subtitle files near the video
+            candidates = []
+            for ext in ("*.srt", "*.vtt", "*.ass"):
+                candidates.extend(path.parent.glob(path.stem + ext))
+                candidates.extend(path.parent.glob(ext))
+            # Also check Subtitles folder
+            sub_dir = Path(self.downloader.base_download_path) / "Subtitles" if self.downloader else None
+            if sub_dir and sub_dir.exists():
+                candidates.extend(list(sub_dir.glob("*.srt"))[:10])
+                candidates.extend(list(sub_dir.glob("*.vtt"))[:10])
+            # Dedup
+            seen = set()
+            unique = []
+            for p in candidates:
+                if p not in seen and p.is_file():
+                    seen.add(p)
+                    unique.append(p)
+
+            def apply(p):
+                def _do(e):
+                    self.page.close(menu)
+                    rebuild_video(p)
+                    sub_btn.text = f"字幕 ({p.stem[:20]})"
+                    _show_snack(self.page, f"已載入字幕: {p.name}")
+                    self.page.update()
+                return _do
+
+            def turn_off(e):
+                self.page.close(menu)
+                rebuild_video(None)
+                sub_btn.text = "字幕 (關)"
+                _show_snack(self.page, "已關閉字幕")
+                self.page.update()
+
+            def download_subs(e):
+                self.page.close(menu)
+                if not url:
+                    _show_snack(self.page, "冇原始 URL，無法下載字幕")
+                    return
+                self.url_field.value = url
+                self._on_download_subs()
+                # After download, user can reopen menu to pick the new file
+
+            items = [ft.TextButton("關閉字幕", on_click=turn_off)]
+            for p in unique[:15]:
+                items.append(ft.TextButton(p.name, on_click=apply(p)))
+            if url:
+                items.append(ft.TextButton("下載字幕...", on_click=download_subs))
+            if not unique and not url:
+                items.append(ft.Text("冇找到字幕檔"))
+            menu = ft.AlertDialog(
+                title=ft.Text("字幕"),
+                content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=280),
+            )
+            self.page.open(menu)
+
+        sub_btn.on_click = open_sub_menu
+
         dlg = ft.AlertDialog(
             modal=False,
-            title=title_text,
+            title=ft.Row([title_text, ft.Container(expand=True), info_text]),
             content=body,
             actions=[
-                ft.Text("本地檔案", size=12, color=COLORS.GREEN),
+                sub_btn,
                 ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
             ],
             on_dismiss=close,
@@ -622,12 +718,8 @@ class YTVaultApp:
         self.page.update()
 
         try:
-            from flet_video import Video, VideoMedia
-            media = VideoMedia(str(path))
-            video = Video(playlist=[media], expand=True, autoplay=True)
-            state["video"] = video
-            body.content = video
-            self.status_text.value = f"播放本地: {path.name}"
+            rebuild_video(None)
+            self.status_text.value = f"播放本地: {path.name} ({info_text.value})"
         except Exception as ex:
             body.content = ft.Text(f"無法播放本地檔案: {ex}", color="white")
             self.status_text.value = f"本地播放失敗: {ex}"
@@ -646,7 +738,7 @@ class YTVaultApp:
         local_path = self._find_local_video(url)
         if local_path:
             self.status_text.value = f"播放本地檔案: {local_path.name}"
-            self._play_local_in_player(local_path, title or local_path.stem)
+            self._play_local_in_player(local_path, title or local_path.stem, url=url)
             return
 
         body = ft.Container(
