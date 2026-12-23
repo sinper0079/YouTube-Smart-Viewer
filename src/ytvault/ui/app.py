@@ -235,11 +235,19 @@ class YTVaultApp:
                 ]),
                 self.recent_row,
                 ft.Divider(),
-                ft.Text("配音 (Dubbing)", size=18, weight=ft.FontWeight.BOLD),
+                ft.Text("翻譯 / 配音", size=18, weight=ft.FontWeight.BOLD),
                 ft.Row([
+                    ft.IconButton(ICONS.TRANSLATE, tooltip="翻譯語言", on_click=self._open_translate_menu),
                     self.target_lang_dropdown,
                     self.tts_voice_field,
                 ]),
+                ft.Row([
+                    ELEVATED_BUTTON("翻譯字幕", icon=ICONS.SUBTITLES if hasattr(ICONS, "SUBTITLES") else ICONS.TEXT_FIELDS,
+                                    on_click=lambda e: self._on_translate(e, mode="sub")),
+                    ELEVATED_BUTTON("翻譯音軌", icon=ICONS.AUDIO_FILE if hasattr(ICONS, "AUDIO_FILE") else ICONS.RECORD_VOICE_OVER,
+                                    on_click=lambda e: self._on_translate(e, mode="audio")),
+                ], wrap=True),
+                self.dub_progress_bar,
                 ft.Row([
                     self.llm_url_field,
                     self.llm_model_field,
@@ -776,6 +784,61 @@ class YTVaultApp:
                     self.sub_status.value = "冇下載到字幕（可能影片冇字幕）"
             except Exception as ex:
                 self.sub_status.value = f"下載字幕失敗: {ex}"
+            self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _open_translate_menu(self, e=None):
+        """Show language picker prioritizing Cantonese and English."""
+        def set_lang(lang, label):
+            def _set(ev):
+                self.target_lang_dropdown.value = lang
+                self.page.update()
+                self.page.close(dlg)
+            return _set
+        dlg = ft.AlertDialog(
+            title=ft.Text("翻譯成邊種語言"),
+            content=ft.Column([
+                ft.TextButton("廣東話 (zh-HK)", on_click=set_lang("zh-HK", "廣東話")),
+                ft.TextButton("英文 (en)", on_click=set_lang("en", "英文")),
+                ft.TextButton("普通話 (zh-CN)", on_click=set_lang("zh-CN", "普通話")),
+                ft.TextButton("日文 (ja)", on_click=set_lang("ja", "日文")),
+                ft.TextButton("韓文 (ko)", on_click=set_lang("ko", "韓文")),
+            ], tight=True, spacing=4),
+        )
+        self.page.open(dlg)
+
+    def _on_translate(self, e=None, mode="sub"):
+        """mode='sub' → translate subtitles only; mode='audio' → full dub (sub + TTS)."""
+        url = (self.url_field.value or "").strip()
+        if not url:
+            _show_snack(self.page, "請先輸入 URL")
+            return
+        target = self.target_lang_dropdown.value or "zh-HK"
+        self.dub_status_text.value = f"開始翻譯 ({mode}) → {target}..."
+        self.dub_progress_bar.value = 0.05
+        self.page.update()
+
+        def task():
+            try:
+                from ytvault.core.dub_models import DubbingConfig
+                config = DubbingConfig(
+                    target_language=target,
+                    llm_base_url=self.llm_url_field.value or "http://localhost:1234/v1",
+                    llm_model=self.llm_model_field.value or "qwen2.5-7b-instruct",
+                    tts_voice=self.tts_voice_field.value or "zh-HK-HiuMaanNeural",
+                )
+                # For subtitle-only we can later short-circuit; for now reuse full pipeline
+                # and surface progress via the existing bar.
+                result = self.dubber.run_full_dub(url, config)
+                if result.error:
+                    self.dub_status_text.value = f"翻譯失敗: {result.error}"
+                else:
+                    self.dub_status_text.value = f"完成 ({mode}) → {target}"
+                    self.dub_progress_bar.value = 1.0
+                    _show_snack(self.page, "翻譯完成")
+            except Exception as ex:
+                self.dub_status_text.value = f"錯誤: {ex}"
             self.page.update()
 
         threading.Thread(target=task, daemon=True).start()
