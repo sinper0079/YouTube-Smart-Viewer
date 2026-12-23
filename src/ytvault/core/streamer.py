@@ -100,7 +100,15 @@ class YTStreamer:
                     opts["http_headers"] = {
                         "Origin": "https://www.bilibili.com",
                         "Referer": "https://www.bilibili.com/",
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
                     }
+                    try:
+                        from ytvault.core.bili_cookies import bili_cookiefile
+                        ck = bili_cookiefile()
+                        if ck:
+                            opts["cookiefile"] = str(ck)
+                    except Exception:
+                        pass
                 try:
                     with YoutubeDL(opts) as ydl:
                         info = ydl.extract_info(url, download=False)

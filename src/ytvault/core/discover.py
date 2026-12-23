@@ -265,6 +265,13 @@ class Discoverer:
                 "Origin": "https://www.bilibili.com",
                 "Referer": "https://www.bilibili.com/",
             }
+            try:
+                from ytvault.core.bili_cookies import bili_cookiefile
+                ck = bili_cookiefile()
+                if ck:
+                    opts["cookiefile"] = str(ck)
+            except Exception:
+                pass
         return yt_dlp.YoutubeDL(opts)
 
     def search(self, query: str, site: str = "youtube") -> List[PosterItem]:

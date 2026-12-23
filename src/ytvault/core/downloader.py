@@ -61,6 +61,14 @@ def resilient_extract(url: str, base_opts: dict):
         headers.setdefault("Origin", "https://www.bilibili.com")
         headers.setdefault("Referer", "https://www.bilibili.com/")
         opts["http_headers"] = headers
+        if not opts.get("cookiefile"):
+            try:
+                from ytvault.core.bili_cookies import bili_cookiefile
+                ck = bili_cookiefile()
+                if ck:
+                    opts["cookiefile"] = str(ck)
+            except Exception:
+                pass
     last = None
     attempts = [None] + _YT_CLIENTS if not _is_bilibili(url) else [None]
     for clients in attempts:
