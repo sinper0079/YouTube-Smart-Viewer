@@ -68,11 +68,15 @@ class YTStreamer:
             f"best[acodec!=none][vcodec!=none][height<=?{max_height}]/"
             f"best[height<=?{max_height}]/best"
         )
-        # Try the fastest client first; only fall back if it fails
+        is_bili = "bilibili.com" in (url or "").lower() or "b23.tv" in (url or "").lower()
+        # Bilibili: prefer a single stream with audio, then video+audio
+        if is_bili:
+            height_fmt = f"best[acodec!=none][vcodec!=none][height<=?{max_height}]/bv*[height<=?{max_height}]+ba/b"
+            progressive_fmt = "best[acodec!=none][vcodec!=none]/bv*+ba/b"
         client_sets = [
-            ["mweb"],
-            ["ios"],
-            ["android"],
+            None if is_bili else ["mweb"],
+            None if is_bili else ["ios"],
+            None if is_bili else ["android"],
             None,
         ]
         last_err = None
@@ -92,6 +96,11 @@ class YTStreamer:
                 }
                 if clients:
                     opts["extractor_args"] = {"youtube": {"player_client": clients}}
+                if is_bili:
+                    opts["http_headers"] = {
+                        "Origin": "https://www.bilibili.com",
+                        "Referer": "https://www.bilibili.com/",
+                    }
                 try:
                     with YoutubeDL(opts) as ydl:
                         info = ydl.extract_info(url, download=False)
@@ -126,11 +135,15 @@ class YTStreamer:
             if not video.get("url"):
                 raise RuntimeError("找不到可播放的串流")
             audio_url = audio.get("url") if audio and audio is not video else None
+            headers = dict(video.get("http_headers") or {})
+            if is_bili:
+                headers.setdefault("Referer", "https://www.bilibili.com/")
+                headers.setdefault("Origin", "https://www.bilibili.com")
             result = {
                 "video": video["url"],
                 "audio": audio_url,
                 "title": title,
-                "headers": dict(video.get("http_headers") or {}),
+                "headers": headers,
             }
         elif info.get("url"):
             result = {"video": info["url"], "audio": None, "title": title, "headers": dict(info.get("http_headers") or {})}
