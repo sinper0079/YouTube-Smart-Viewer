@@ -196,7 +196,16 @@ class YTVaultApp:
         self._refresh_categories()
         self._refresh_recent()
         self._refresh_queue()
-        self.poster_browser.reload()
+        # Defer recommendation loading so the window appears immediately
+        def _deferred_reload():
+            import time
+            time.sleep(0.3)
+            try:
+                self.poster_browser.reload()
+            except Exception:
+                pass
+        import threading
+        threading.Thread(target=_deferred_reload, daemon=True).start()
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self):

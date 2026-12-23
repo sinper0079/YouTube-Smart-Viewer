@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 class YTStreamer:
     """Provides stream URLs for real-time playback without full download."""
 
-    def get_stream_url(self, url: str, quality: str = "best") -> Optional[str]:
+    def get_stream_url(self, url: str, quality: str = "bv*+ba/b") -> Optional[str]:
         """
         Get a direct playable stream URL.
 
@@ -53,7 +53,7 @@ class YTStreamer:
 
         Returns {"video": url, "audio": url or None, "title": str, "headers": dict}.
         "audio" is set when the video stream has no audio track (YouTube now serves
-        separate video and audio streams, so the old progressive "best" format is
+        separate video and audio streams, so the old progressive "bv*+ba/b" format is
         often unavailable). Raises RuntimeError with a readable message on failure.
         """
         # Prefer progressive (combined video+audio) formats for reliable sound and faster start.
@@ -77,9 +77,9 @@ class YTStreamer:
             None,
         ]
         format_tries = [
-            "best",                     # most lenient first
+            "bv*+ba/b",                     # most lenient first
             fmt,
-            "bestvideo*+bestaudio/best",
+            "bv*+ba/b",
         ]
         last_err = None
         info = None

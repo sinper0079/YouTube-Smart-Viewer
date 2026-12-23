@@ -16,7 +16,7 @@ class FormatOption:
 
 
 PRESETS: List[FormatOption] = [
-    FormatOption("best", "最佳 (自動)", "bestvideo+bestaudio/best", False, "最高畫質自動合併"),
+    FormatOption("bv*+ba/b", "最佳 (自動)", "bv*+ba/b", False, "最高畫質自動合併"),
     FormatOption("4k", "4K / 2160p", "bestvideo[height<=2160]+bestaudio/best", False),
     FormatOption("1080", "1080p", "bestvideo[height<=1080]+bestaudio/best", False),
     FormatOption("720", "720p", "bestvideo[height<=720]+bestaudio/best", False),

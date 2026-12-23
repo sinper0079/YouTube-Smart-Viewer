@@ -204,7 +204,7 @@ class YTDownloader:
         self,
         url: str,
         category: Optional[str] = None,
-        quality: str = "best",
+        quality: str = "bv*+ba/b",
         audio_only: bool = False,
         custom_filename: Optional[str] = None,
         is_playlist: bool = False,
@@ -273,8 +273,8 @@ class YTDownloader:
             ydl_opts["subtitlesformat"] = "srt/vtt/best"
             ydl_opts["skip_download"] = True  # script-only: don't download the video
 
-        if not audio_only and quality == "best":
-            ydl_opts["format"] = "bestvideo+bestaudio/best"
+        if not audio_only and quality == "bv*+ba/b":
+            ydl_opts["format"] = "bv*+ba/b"
 
         if preset is not None and preset.id == "compress":
             # Smaller file: cap at 720p and prefer efficient codecs
@@ -291,7 +291,7 @@ class YTDownloader:
             msg = str(e)
             if "format" in msg.lower() and "not available" in msg.lower():
                 logger.warning("Requested format unavailable, retrying with best: %s", msg)
-                ydl_opts["format"] = "best"
+                ydl_opts["format"] = "bv*+ba/b"
                 with YoutubeDL(ydl_opts) as ydl:
                     ydl.download([url])
             else:
