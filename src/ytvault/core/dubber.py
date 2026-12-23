@@ -301,15 +301,21 @@ class Dubber:
             delay_ms = max(int(seg.start * 1000), 0)
             target = max(seg.end - seg.start, 0.25)
 
-            # Probe actual TTS duration so we can stretch/compress to fit the original slot.
+            # Probe actual TTS duration. Prefer leaving short clips natural (silence after).
             actual = self._probe_duration(Path(pth)) or target
             actual = max(actual, 0.1)
 
-            # atempo ratio: >1 speeds up, <1 slows down. Clamp to keep speech natural.
+            # Only speed up when TTS is longer than the slot. Never slow speech.
+            # Clamp to a natural range (industry guidance ~0.85–1.15).
             ratio = actual / target
-            ratio = max(0.80, min(1.25, ratio))
-            tempo = f"atempo={ratio:.3f}," if abs(ratio - 1.0) > 0.03 else ""
+            if ratio > 1.03:
+                ratio = min(1.15, ratio)
+                tempo = f"atempo={ratio:.3f},"
+            else:
+                tempo = ""
 
+            # Resample + optional stretch + place at original start.
+            # Short clips simply end early; the next adelay keeps later segments anchored.
             filters.append(
                 f"[{n}:a]aresample=44100,{tempo}adelay={delay_ms}|{delay_ms}[a{n}]"
             )
