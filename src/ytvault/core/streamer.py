@@ -56,15 +56,12 @@ class YTStreamer:
         separate video and audio streams, so the old progressive "bv*+ba/b" format is
         often unavailable). Raises RuntimeError with a readable message on failure.
         """
-        # Prefer progressive (combined video+audio) formats for reliable sound and faster start.
-        # Separate DASH streams often produce silent playback in flet-video / mpv audio-file.
-        # Lower height first so the player can start sooner; fall back to separate only if needed.
         # Prefer progressive (muxed) formats so the player has sound without
-        # needing a separate audio stream. Fall back to separate only if needed.
+        # needing a separate audio stream. Prefer the requested height, then fall back.
         fmt = (
-            f"best[acodec!=none][vcodec!=none][height<=720]/"
             f"best[acodec!=none][vcodec!=none][height<=?{max_height}]/"
-            f"best[height<=720]/best"
+            f"best[acodec!=none][vcodec!=none][height<=720]/"
+            f"best[height<=?{max_height}]/best"
         )
         # Some videos return a false "DRM protected" or "format not available"
         # depending on the player client. Try several client sets and looser formats.

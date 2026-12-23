@@ -691,11 +691,15 @@ class YTVaultApp:
             _show_snack(self.page, f"已加入佇列: {title or url}")
 
         sub_btn = ft.TextButton("字幕", icon=ICONS.SUBTITLES if hasattr(ICONS, "SUBTITLES") else ICONS.TEXT_FIELDS)
+        quality_btn = ft.TextButton("720p", icon=ICONS.HIGH_QUALITY if hasattr(ICONS, "HIGH_QUALITY") else ICONS.SETTINGS)
+        current_height = {"h": 720}
+
         dlg = ft.AlertDialog(
             modal=False,
             title=title_text,
             content=body,
             actions=[
+                quality_btn,
                 sub_btn,
                 ft.TextButton("下載", icon=ICONS.DOWNLOAD, on_click=download_this),
                 ft.TextButton("加入佇列", icon=ICONS.QUEUE if hasattr(ICONS, "QUEUE") else ICONS.ADD, on_click=queue_this),
@@ -724,9 +728,10 @@ class YTVaultApp:
             self.status_text.value = f"播放失敗: {message}"
             self.page.update()
 
-        def task():
+        def task(height=None):
+            h = height or current_height["h"]
             try:
-                pb = self.streamer.get_playback(url)
+                pb = self.streamer.get_playback(url, max_height=h)
             except Exception as ex:
                 fail(str(ex))
                 return
@@ -841,6 +846,32 @@ class YTVaultApp:
                     sub_btn.text = "字幕"
                 else:
                     sub_btn.text = "字幕 (無)"
+
+                def _open_quality_menu(_e=None):
+                    options = [1080, 720, 480, 360, 240]
+                    def pick(h):
+                        def _do(e):
+                            self.page.close(qmenu)
+                            current_height["h"] = h
+                            quality_btn.text = f"{h}p"
+                            body.content = ft.Column(
+                                [ft.ProgressRing(), ft.Text(f"切換到 {h}p...", color="white")],
+                                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                                alignment=ft.MainAxisAlignment.CENTER,
+                            )
+                            _show_snack(self.page, f"切換到 {h}p")
+                            threading.Thread(target=lambda: task(height=h), daemon=True).start()
+                            self.page.update()
+                        return _do
+                    items = [ft.TextButton(f"{h}p", on_click=pick(h)) for h in options]
+                    qmenu = ft.AlertDialog(
+                        title=ft.Text("選擇解像度"),
+                        content=ft.Column(items, tight=True),
+                    )
+                    self.page.open(qmenu)
+
+                quality_btn.on_click = _open_quality_menu
+                quality_btn.text = f"{current_height['h']}p"
                 if pb.get("title"):
                     title_text.value = pb["title"]
                 self.status_text.value = "播放中"
@@ -848,7 +879,7 @@ class YTVaultApp:
             except Exception as ex:
                 fail(str(ex))
 
-        threading.Thread(target=task, daemon=True).start()
+        threading.Thread(target=lambda: task(height=current_height["h"]), daemon=True).start()
 
     # ------------------------------------------------------- poster home
     def _save_interests(self, values):
