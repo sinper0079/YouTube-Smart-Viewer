@@ -14,19 +14,12 @@ ICONS = ft.Icons if hasattr(ft, "Icons") else ft.icons
 _IMAGE_FIT = getattr(ft, "ImageFit", None) or getattr(ft, "BoxFit", None)
 _FIT_COVER = getattr(_IMAGE_FIT, "COVER", None) if _IMAGE_FIT else None
 
-from ytvault.core.subtitle_select import thumbnail_url_from_filename as _thumbnail_url
-
-# (layout, size) cycles: list-small, list-medium, list-large, grid-small, grid-medium, grid-large
-_MODES = [
-    ("list", "small"),
-    ("list", "medium"),
-    ("list", "large"),
-    ("grid", "small"),
-    ("grid", "medium"),
-    ("grid", "large"),
-]
-_THUMB = {"small": (120, 68), "medium": (200, 112), "large": (320, 180)}
-_GRID_RUNS = {"small": 4, "medium": 3, "large": 2}
+from ytvault.core.subtitle_select import (
+    thumbnail_url_from_filename as _thumbnail_url,
+    LIBRARY_MODES as _MODES,
+    LIBRARY_THUMB as _THUMB,
+    LIBRARY_GRID_RUNS as _GRID_RUNS,
+)
 
 
 def _thumb(path: Path, w: int, h: int) -> ft.Control:

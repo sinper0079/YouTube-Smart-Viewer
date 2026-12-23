@@ -1,6 +1,7 @@
 """
 Unit tests for recent fixes: subtitle candidate selection,
-library thumbnail extraction, queue history save, and download formats.
+library thumbnail extraction, queue history save, download formats,
+and library layout modes.
 """
 
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 from ytvault.core.subtitle_select import playback_subtitle_candidates, thumbnail_url_from_filename
 from ytvault.core.queue_manager import DownloadQueue
 from ytvault.core.format_catalog import get_format
+from ytvault.core.subtitle_select import LIBRARY_MODES, LIBRARY_THUMB, LIBRARY_GRID_RUNS
 
 
 class TestSubtitleCandidates:
@@ -101,3 +103,18 @@ class TestDownloadMenuFormats:
     def test_script_preset(self):
         fmt = get_format("script")
         assert fmt.id == "script"
+
+
+class TestLibraryLayout:
+    def test_six_modes(self):
+        assert len(LIBRARY_MODES) == 6
+        assert ("list", "small") in LIBRARY_MODES
+        assert ("grid", "large") in LIBRARY_MODES
+
+    def test_thumb_sizes_increase(self):
+        assert LIBRARY_THUMB["small"][0] < LIBRARY_THUMB["medium"][0] < LIBRARY_THUMB["large"][0]
+
+    def test_grid_columns(self):
+        assert LIBRARY_GRID_RUNS["small"] == 4
+        assert LIBRARY_GRID_RUNS["medium"] == 3
+        assert LIBRARY_GRID_RUNS["large"] == 2

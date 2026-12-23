@@ -11,6 +11,18 @@ PLAYBACK_SUB_EXTS = ("vtt", "srt")
 
 _YT_ID_RE = re.compile(r"\[([A-Za-z0-9_-]{11})\]")
 
+# Library layout modes: (layout, size)
+LIBRARY_MODES = [
+    ("list", "small"),
+    ("list", "medium"),
+    ("list", "large"),
+    ("grid", "small"),
+    ("grid", "medium"),
+    ("grid", "large"),
+]
+LIBRARY_THUMB = {"small": (120, 68), "medium": (200, 112), "large": (320, 180)}
+LIBRARY_GRID_RUNS = {"small": 4, "medium": 3, "large": 2}
+
 
 def playback_subtitle_candidates(subs) -> Iterator[Tuple[str, str, str]]:
     """Yield (lang, ext, url) for playable subtitle tracks, best first.
