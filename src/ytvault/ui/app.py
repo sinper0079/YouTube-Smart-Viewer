@@ -291,7 +291,11 @@ class YTVaultApp:
                 ),
                 self.queue_status,
                 ft.Divider(),
-                ft.Text("下載紀錄", size=16, weight=ft.FontWeight.BOLD),
+                ft.Row([
+                    ft.Text("下載紀錄", size=16, weight=ft.FontWeight.BOLD),
+                    ft.Container(expand=True),
+                    ft.OutlinedButton("重新載入標題", icon=ICONS.REFRESH, on_click=self._on_backfill_history),
+                ]),
                 self.history_list,
             ],
             scroll=ft.ScrollMode.AUTO,
@@ -1212,12 +1216,24 @@ class YTVaultApp:
         self.queue_status.value = "已從佇列移除"
         self._refresh_queue()
 
-    def _on_queue_progress(self, message: str, percent: float):
-        self.status_text.value = message
-        self.queue_status.value = message
-        self._queue_percent = percent
-        self._refresh_queue()
+    def _on_backfill_history(self, e=None):
+        """Background backfill of missing titles in history."""
+        self.queue_status.value = "正在重新載入標題…"
         self.page.update()
+
+        def _work():
+            def _prog(done, total, title):
+                self.queue_status.value = f"載入標題 {done}/{total}: {title[:40]}"
+                self.page.update()
+            try:
+                n = self.queue.backfill_history_titles(progress_cb=_prog)
+                self.queue_status.value = f"已更新 {n} 個標題"
+                self._refresh_queue()
+            except Exception as ex:
+                self.queue_status.value = f"載入失敗: {ex}"
+                self.page.update()
+
+        threading.Thread(target=_work, daemon=True).start()
 
     def _refresh_queue(self):
         try:

@@ -34,13 +34,44 @@ class DownloadQueue:
             except Exception:
                 self.history = []
 
-    def _save_history(self):
-        try:
-            with self._lock:
-                data = list(self.history[-200:])
-            self.history_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        except Exception as e:
-            logger.error(f"Failed to save history: {e}")
+    def backfill_history_titles(self, progress_cb: Optional[Callable] = None) -> int:
+        """Re-fetch titles for history entries that only have the URL as title.
+        Returns number of entries updated. Runs synchronously; call from a thread.
+        """
+        updated = 0
+        with self._lock:
+            targets = [
+                (i, h) for i, h in enumerate(self.history)
+                if h.get("url") and (not h.get("title") or h.get("title") == h.get("url"))
+            ]
+        for idx, entry in targets:
+            url = entry.get("url")
+            if not url:
+                continue
+            try:
+                info = self.downloader.get_video_info(url)
+                if not info:
+                    continue
+                title = getattr(info, "title", None)
+                if not title or title == url:
+                    continue
+                with self._lock:
+                    if idx < len(self.history):
+                        self.history[idx]["title"] = title
+                        dur = getattr(info, "duration", None)
+                        if dur:
+                            self.history[idx]["duration"] = dur
+                        uploader = getattr(info, "uploader", None) or getattr(info, "channel", None)
+                        if uploader:
+                            self.history[idx]["uploader"] = uploader
+                        updated += 1
+                if progress_cb:
+                    progress_cb(updated, len(targets), title)
+            except Exception as ex:
+                logger.debug("backfill failed for %s: %s", url, ex)
+        if updated:
+            self._save_history()
+        return updated
 
     def add(self, url: str, meta: Optional[dict] = None) -> None:
         if not url:
