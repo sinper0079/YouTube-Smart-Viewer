@@ -778,9 +778,12 @@ class YTVaultApp:
             self.page.on_keyboard_event = None
 
         def download_this(_e=None):
-            # Do not close the player first — that dismisses the quality dialog.
-            # Open the picker on top; the player stays until the user chooses.
+            # Close the player, then open the quality picker on the page.
+            # Nested dialogs do not work reliably on this Flet version.
+            _close_dialog(self.page, dlg)
+            self.page.on_keyboard_event = None
             self.url_field.value = url
+            self.page.update()
             self._on_download(None)
 
         def queue_this(_e=None):
@@ -845,12 +848,11 @@ class YTVaultApp:
                     # Separate audio stream: mpv plays it alongside the video via audio-file.
                     kwargs["configuration"] = VideoConfiguration(mpv_properties={"audio-file": pb["audio"]})
                 media = VideoMedia(pb["video"], http_headers=pb.get("headers") or None)
-                # Load available subtitles and pick a default (prefer zh-HK / zh / en).
-                # Subtitles are downloaded to local VTT/SRT to avoid 429 and bad formats.
+                # Do not auto-download subtitles on play (YouTube 429s easily).
+                # User picks a language from the subtitle button instead.
                 available_langs = []  # list of (lang, label)
                 subs = {}
                 try:
-                    from flet_video.types import VideoSubtitleTrack
                     subs = self.downloader.list_subtitles(url) or {}
                     manual = subs.get("manual") or {}
                     auto = subs.get("auto") or {}
@@ -860,7 +862,6 @@ class YTVaultApp:
                         for lang in prefer + list(bucket.keys()):
                             if lang in seen or lang not in bucket or not bucket[lang]:
                                 continue
-                            # Prefer the human-readable name from yt-dlp (e.g. "Chinese (Traditional)")
                             name = None
                             for fmt in bucket[lang]:
                                 name = fmt.get("name")
@@ -877,21 +878,13 @@ class YTVaultApp:
 
                 current_sub_path = None
                 current_sub_lang = None
-                try:
-                    fetched = _fetch_playback_subtitle(subs, url, url=url, downloader=self.downloader)
-                    if fetched:
-                        current_sub_path, current_sub_lang = fetched
-                        sub_track = VideoSubtitleTrack(src=str(current_sub_path), title=current_sub_lang, language=current_sub_lang)
-                        kwargs["subtitle_track"] = sub_track
-                except Exception:
-                    logger.warning("default subtitle load failed", exc_info=True)
+                # Subtitles are loaded only when the user picks one (avoids 429).
 
                 video = Video(playlist=[media], expand=True, autoplay=True, **kwargs)
                 state["video"] = video
                 body.content = video
 
                 def _rebuild_with_sub(path_or_none, lang=None):
-                    nonlocal video
                     new_kwargs = {}
                     if pb.get("audio"):
                         from flet_video.types import VideoConfiguration
@@ -905,84 +898,85 @@ class YTVaultApp:
                     body.content = new_video
                     self.page.update()
 
+                def _show_picker(title, items, on_pick):
+                    """Replace player content with an in-dialog list. No nested dialog."""
+                    def back(_e=None):
+                        body.content = state.get("video") or video
+                        self.page.update()
+                    rows = [ft.TextButton(label, on_click=lambda e, v=val: on_pick(v)) for val, label in items]
+                    body.content = ft.Column(
+                        [
+                            ft.Text(title, color="white", size=16, weight=ft.FontWeight.BOLD),
+                            ft.Column(rows, scroll=ft.ScrollMode.AUTO, height=360),
+                            ft.TextButton("返回播放", on_click=back),
+                        ],
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    )
+                    self.page.update()
+
                 def _open_sub_menu(_e=None):
                     if not available_langs:
                         _show_snack(self.page, "呢條片冇可用字幕")
                         return
-                    def pick(lang, display):
-                        def _do(e):
-                            # Close only the subtitle menu, keep the player open
-                            menu.open = False
-                            _close_dialog(self.page, menu)
-                            if lang is None:
-                                _rebuild_with_sub(None)
-                                sub_btn.text = "字幕 (關)"
-                                _show_snack(self.page, "已關閉字幕")
-                            else:
-                                try:
-                                    forced = {"manual": {lang: (subs.get("manual") or {}).get(lang, [])},
-                                              "auto": {lang: (subs.get("auto") or {}).get(lang, [])}}
-                                    fetched = _fetch_playback_subtitle(forced, url + "|" + lang, url=url, downloader=self.downloader, prefer_langs=[lang])
-                                    if fetched:
-                                        path, got_lang = fetched
-                                        _rebuild_with_sub(path, display)
-                                        sub_btn.text = f"字幕 ({display})"
-                                        _show_snack(self.page, f"字幕: {display}")
-                                    else:
-                                        _show_snack(self.page, f"無法載入 {display} 字幕")
-                                except Exception as ex:
-                                    _show_snack(self.page, f"字幕載入失敗: {ex}")
+                    items = [(None, "關閉字幕")] + [(lang, label) for lang, label in available_langs]
+                    def on_pick(lang):
+                        if lang is None:
+                            sub_btn.text = "字幕 (關)"
+                            _show_snack(self.page, "已關閉字幕")
+                            body.content = state.get("video") or video
                             self.page.update()
-                        return _do
-                    items = [ft.TextButton("關閉字幕", on_click=pick(None, "關"))]
-                    for lang, label in available_langs:
-                        items.append(ft.TextButton(label, on_click=pick(lang, label)))
-                    menu = ft.AlertDialog(
-                        modal=True,
-                        title=ft.Text("選擇字幕"),
-                        content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=300),
-                    )
-                    # Classic open so it stays until a choice
-                    menu.open = True
-                    self.page.dialog = menu
-                    self.page.update()
+                            return
+                        sub_btn.text = "字幕 (載入中...)"
+                        self.page.update()
+                        def load():
+                            try:
+                                forced = {"manual": {lang: (subs.get("manual") or {}).get(lang, [])},
+                                          "auto": {lang: (subs.get("auto") or {}).get(lang, [])}}
+                                fetched = _fetch_playback_subtitle(forced, url + "|" + lang, url=url, downloader=self.downloader, prefer_langs=[lang])
+                                if fetched:
+                                    path, got_lang = fetched
+                                    _rebuild_with_sub(path, got_lang)
+                                    display = next((lb for lg, lb in available_langs if lg == lang), got_lang)
+                                    sub_btn.text = f"字幕 ({display})"
+                                    _show_snack(self.page, f"字幕: {display}")
+                                else:
+                                    sub_btn.text = "字幕"
+                                    _show_snack(self.page, f"無法載入字幕（可能 429，請稍後再試）")
+                                    body.content = state.get("video") or video
+                            except Exception as ex:
+                                sub_btn.text = "字幕"
+                                _show_snack(self.page, f"字幕載入失敗: {ex}")
+                                body.content = state.get("video") or video
+                            self.page.update()
+                        threading.Thread(target=load, daemon=True).start()
+                    _show_picker("選擇字幕", items, on_pick)
 
                 sub_btn.on_click = _open_sub_menu
-                if current_sub_lang:
-                    sub_btn.text = f"字幕 ({current_sub_lang})"
-                elif available_langs:
-                    sub_btn.text = "字幕"
-                else:
-                    sub_btn.text = "字幕 (無)"
+                sub_btn.text = "字幕" if available_langs else "字幕 (無)"
 
                 def _open_quality_menu(_e=None):
                     options = [1080, 720, 480, 360, 240]
-                    def pick(h):
-                        def _do(e):
-                            _close_dialog(self.page, qmenu)
-                            current_height["h"] = h
-                            quality_btn.text = f"{h}p"
-                            body.content = ft.Column(
-                                [ft.ProgressRing(), ft.Text(f"切換到 {h}p...", color="white")],
-                                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                                alignment=ft.MainAxisAlignment.CENTER,
-                            )
-                            _show_snack(self.page, f"切換到 {h}p")
-                            threading.Thread(target=lambda: task(height=h), daemon=True).start()
-                            self.page.update()
-                        return _do
-                    items = [ft.TextButton(f"{h}p", on_click=pick(h)) for h in options]
-                    qmenu = ft.AlertDialog(
-                        modal=True,
-                        title=ft.Text("選擇解像度"),
-                        content=ft.Column(items, tight=True),
-                    )
-                    qmenu.open = True
-                    self.page.dialog = qmenu
-                    self.page.update()
+                    def on_pick(h):
+                        current_height["h"] = h
+                        quality_btn.text = f"{h}p"
+                        body.content = ft.Column(
+                            [ft.ProgressRing(), ft.Text(f"切換到 {h}p...", color="white")],
+                            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                            alignment=ft.MainAxisAlignment.CENTER,
+                        )
+                        _show_snack(self.page, f"切換到 {h}p")
+                        threading.Thread(target=lambda: task(height=h), daemon=True).start()
+                        self.page.update()
+                    _show_picker("選擇解像度", [(h, f"{h}p") for h in options], on_pick)
 
                 quality_btn.on_click = _open_quality_menu
                 quality_btn.text = f"{current_height['h']}p"
+                # Force the action buttons to refresh so the new handlers are live
+                try:
+                    quality_btn.update()
+                    sub_btn.update()
+                except Exception:
+                    pass
                 if pb.get("title"):
                     title_text.value = pb["title"]
                 self.status_text.value = "播放中"
