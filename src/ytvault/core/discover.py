@@ -247,7 +247,9 @@ class Discoverer:
             "skip_download": True,
             "socket_timeout": self.timeout,
             "playlistend": self.limit,
+            "ignoreerrors": True,
             "extractor_args": {"youtube": {"player_client": ["android", "tv", "web"]}},
+            "logger": logging.getLogger("yt_dlp"),
         }
         if flat:
             opts["extract_flat"] = True

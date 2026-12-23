@@ -38,6 +38,17 @@ if __name__ == "__main__":
         print("YTVault 已經在執行。")
         sys.exit(0)
 
+    # Keep yt-dlp current — old builds cause 412 / extract failures
+    try:
+        import subprocess
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "-q", "-U", "yt-dlp"],
+            timeout=60,
+            check=False,
+        )
+    except Exception:
+        pass
+
     from ytvault.ui.app import main
     import flet as ft
 

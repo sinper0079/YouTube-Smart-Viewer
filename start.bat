@@ -26,6 +26,7 @@ if errorlevel 1 (
 )
 
 echo Starting YTVault...
+"%VENV_PY%" -m pip install -q -U yt-dlp
 "%VENV_PY%" "%~dp0main.py"
 set "ERR=%ERRORLEVEL%"
 if not "%ERR%"=="0" (
