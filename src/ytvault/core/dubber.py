@@ -294,17 +294,25 @@ class Dubber:
         filters: List[str] = []
         labels: List[str] = []
         n = 0
-        for seg, p in zip(segments, tts_paths):
-            if not p or not Path(p).exists():
+        for seg, pth in zip(segments, tts_paths):
+            if not pth or not Path(pth).exists():
                 continue
-            inputs += ["-i", str(p)]
-            delay = max(int(seg.start * 1000), 0)
-            # Gently time-stretch to better match original segment duration (avoid drift).
-            # Keep ratio within 0.85–1.15 so speech stays natural.
-            target_dur = max(seg.end - seg.start, 0.3)
-            # Probe is expensive; use a simple atempo based on typical TTS length estimate later if needed.
-            # For now place accurately with adelay; optional atempo can be refined.
-            filters.append(f"[{n}:a]aresample=44100,adelay={delay}|{delay}[a{n}]")
+            inputs += ["-i", str(pth)]
+            delay_ms = max(int(seg.start * 1000), 0)
+            target = max(seg.end - seg.start, 0.25)
+
+            # Probe actual TTS duration so we can stretch/compress to fit the original slot.
+            actual = self._probe_duration(Path(pth)) or target
+            actual = max(actual, 0.1)
+
+            # atempo ratio: >1 speeds up, <1 slows down. Clamp to keep speech natural.
+            ratio = actual / target
+            ratio = max(0.80, min(1.25, ratio))
+            tempo = f"atempo={ratio:.3f}," if abs(ratio - 1.0) > 0.03 else ""
+
+            filters.append(
+                f"[{n}:a]aresample=44100,{tempo}adelay={delay_ms}|{delay_ms}[a{n}]"
+            )
             labels.append(f"[a{n}]")
             n += 1
         if n == 0:
