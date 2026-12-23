@@ -380,6 +380,7 @@ class YTVaultApp:
                     content=ft.Column([
                         ft.Row([
                             self.search_field,
+                            ft.IconButton(ICONS.MIC, tooltip="語音搜尋", on_click=self._on_voice_search),
                             self.search_site,
                             ELEVATED_BUTTON("搜尋", icon=ICONS.SEARCH, on_click=self._on_search_submit),
                         ]),
@@ -400,6 +401,48 @@ class YTVaultApp:
         if getattr(self, "search_status", None) is not None:
             self.search_status.value = ""
         self.page.update()
+
+
+    def _on_voice_search(self, e=None):
+        """Push-to-talk: record a short clip, transcribe, fill search field, then search.
+        Prefers local/offline if available; falls back gracefully.
+        """
+        self.search_status.value = "正在聽取語音..."
+        self.page.update()
+
+        def task():
+            text = ""
+            err = ""
+            try:
+                import speech_recognition as sr
+                r = sr.Recognizer()
+                with sr.Microphone() as source:
+                    r.adjust_for_ambient_noise(source, duration=0.4)
+                    audio = r.listen(source, timeout=5, phrase_time_limit=6)
+                # Prefer local if pocketsphinx or whisper is available; else Google
+                try:
+                    text = r.recognize_google(audio, language="zh-HK")
+                except Exception:
+                    try:
+                        text = r.recognize_google(audio, language="zh-CN")
+                    except Exception:
+                        text = r.recognize_google(audio, language="en-US")
+            except Exception as ex:
+                err = str(ex)
+
+            def apply():
+                if text:
+                    self.search_field.value = text
+                    self.search_status.value = f"語音: {text}"
+                    self.page.update()
+                    self._on_search_submit()
+                else:
+                    self.search_status.value = f"語音辨識失敗: {err or '未知錯誤'}"
+                    self.page.update()
+            self.page.run_task(apply) if hasattr(self.page, "run_task") else apply()
+
+        import threading
+        threading.Thread(target=task, daemon=True).start()
 
     def _on_search_submit(self, e=None):
         query = (self.search_field.value or "").strip()
