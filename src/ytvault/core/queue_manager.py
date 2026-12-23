@@ -34,6 +34,17 @@ class DownloadQueue:
             except Exception:
                 self.history = []
 
+    def _save_history(self):
+        """Persist history to disk."""
+        try:
+            with self._lock:
+                self.history_path.write_text(
+                    json.dumps(self.history, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+        except Exception as ex:
+            logger.warning("failed to save history: %s", ex)
+
     def backfill_history_titles(self, progress_cb: Optional[Callable] = None) -> int:
         """Re-fetch titles for history entries that only have the URL as title.
         Returns number of entries updated. Runs synchronously; call from a thread.
