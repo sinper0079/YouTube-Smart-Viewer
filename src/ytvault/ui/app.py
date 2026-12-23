@@ -2034,6 +2034,19 @@ class YTVaultApp:
 
 def main(page: ft.Page):
     """Flet entry point."""
+    # Suppress noisy unhandled task exceptions from flet-video pause timeouts.
+    try:
+        import asyncio
+        loop = asyncio.get_event_loop()
+        def _handler(loop, context):
+            exc = context.get("exception")
+            msg = str(exc or context.get("message", ""))
+            if "pause" in msg.lower() or "TimeoutException" in msg:
+                return
+            loop.default_exception_handler(context)
+        loop.set_exception_handler(_handler)
+    except Exception:
+        pass
     YTVaultApp(page)
 
 
