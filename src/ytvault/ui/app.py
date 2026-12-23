@@ -1116,21 +1116,9 @@ class YTVaultApp:
         try:
             list_view = view.controls[2]
             list_view.controls.clear()
+            from ytvault.ui.library_view import _file_row
             for p in files[:30]:
-                try:
-                    size_mb = p.stat().st_size / (1024 * 1024)
-                except OSError:
-                    size_mb = 0.0
-                list_view.controls.append(
-                    ft.ListTile(
-                        title=ft.Text(p.name, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                        subtitle=ft.Text(f"{size_mb:.1f} MB"),
-                        trailing=ft.Row([
-                            ft.IconButton(ICONS.PLAY_ARROW, on_click=lambda e, path=p: self._play_local(path)),
-                            ft.IconButton(ICONS.DELETE, on_click=lambda e, path=p: self._on_library_delete(path)),
-                        ], tight=True),
-                    )
-                )
+                list_view.controls.append(_file_row(p, self._play_local, self._on_library_delete))
             self.page.update()
         except Exception:
             self._rebuild_library_view(files)
