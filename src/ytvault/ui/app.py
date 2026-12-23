@@ -777,13 +777,71 @@ class YTVaultApp:
             _close_dialog(self.page, dlg)
             self.page.on_keyboard_event = None
 
-        def download_this(_e=None):
+        def start_download(fmt_id, is_audio):
+            """Start a download of the current URL at the chosen format, then close the player."""
+            self.url_field.value = url
+            preset = get_format(fmt_id)
+            if hasattr(self, "quality_dropdown"):
+                self.quality_dropdown.value = fmt_id
+            if hasattr(self, "audio_only_switch"):
+                self.audio_only_switch.value = is_audio
             _close_dialog(self.page, dlg)
             self.page.on_keyboard_event = None
-            self.url_field.value = url
             self.page.update()
-            # Open quality picker after the player is gone
-            self._on_download(None)
+            if preset.id == "script":
+                self._on_download_subs()
+                return
+            category = self._suggest_category_for_url(url)
+            if category not in [o.key for o in self.category_dropdown.options]:
+                self.organizer.add_category(category)
+                self._refresh_categories()
+            self.category_dropdown.value = category
+            self.progress_bar.visible = True
+            self.progress_bar.value = 0
+            self.status_text.value = f"開始下載 ({preset.label})..."
+            self.home_dl_status.value = f"開始下載 · {preset.label} · {category or '未分類'}"
+            self.home_dl_status.visible = True
+            self.home_dl_bar.value = 0
+            self.home_dl_bar.visible = True
+            _show_snack(self.page, f"已開始下載 {preset.label}")
+            self.page.update()
+
+            def task():
+                try:
+                    result_path = self.downloader.download(
+                        url,
+                        category=category,
+                        quality=preset.format_selector,
+                        audio_only=is_audio,
+                        is_playlist=bool(self.playlist_switch.value),
+                        format_id=preset.id,
+                    )
+                    self.status_text.value = f"下載完成: {result_path.name}"
+                    self._remember_url(url, title)
+                    self._refresh_library()
+                except Exception as ex:
+                    self.status_text.value = f"下載失敗: {ex}"
+                    self.home_dl_status.value = f"下載失敗: {ex}"
+                    self.home_dl_status.visible = True
+                finally:
+                    self.progress_bar.visible = False
+                    self.page.update()
+
+            threading.Thread(target=task, daemon=True).start()
+
+        download_menu = ft.PopupMenuButton(
+            icon=ICONS.DOWNLOAD,
+            tooltip="下載",
+            items=[
+                ft.PopupMenuItem(content=ft.Text("1080p"), on_click=lambda e: start_download("1080", False)),
+                ft.PopupMenuItem(content=ft.Text("720p"), on_click=lambda e: start_download("720", False)),
+                ft.PopupMenuItem(content=ft.Text("480p"), on_click=lambda e: start_download("480", False)),
+                ft.PopupMenuItem(content=ft.Text("360p"), on_click=lambda e: start_download("360", False)),
+                ft.PopupMenuItem(content=ft.Text("純音軌 (MP3)"), on_click=lambda e: start_download("mp3", True)),
+                ft.PopupMenuItem(content=ft.Text("純音軌 (FLAC)"), on_click=lambda e: start_download("flac", True)),
+                ft.PopupMenuItem(content=ft.Text("只下載字幕"), on_click=lambda e: start_download("script", False)),
+            ],
+        )
 
         def queue_this(_e=None):
             self.queue.add(url)
@@ -843,7 +901,7 @@ class YTVaultApp:
             actions=[
                 quality_menu,
                 sub_menu,
-                ft.TextButton("下載", icon=ICONS.DOWNLOAD, on_click=download_this),
+                download_menu,
                 ft.TextButton("加入佇列", icon=ICONS.QUEUE if hasattr(ICONS, "QUEUE") else ICONS.ADD, on_click=queue_this),
                 ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
             ],
