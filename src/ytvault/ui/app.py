@@ -47,13 +47,19 @@ COLORS = ft.Colors if hasattr(ft, "Colors") else ft.colors
 
 
 def _open_dialog(page: ft.Page, dlg) -> None:
+    """Open a dialog in a Flet-version-compatible way."""
     if hasattr(page, "show_dialog"):
         page.show_dialog(dlg)
-    else:  # Flet < 0.70
+    elif hasattr(page, "open"):
         page.open(dlg)
+    else:
+        dlg.open = True
+        page.dialog = dlg
+        page.update()
 
 
 def _close_dialog(page: ft.Page, dlg) -> None:
+    """Close a dialog in a Flet-version-compatible way."""
     if hasattr(page, "pop_dialog"):
         try:
             page.pop_dialog()
@@ -61,10 +67,13 @@ def _close_dialog(page: ft.Page, dlg) -> None:
         except Exception:
             pass
     if hasattr(page, "close"):
-        page.close(dlg)
-    else:
-        dlg.open = False
-        page.update()
+        try:
+            page.close(dlg)
+            return
+        except Exception:
+            pass
+    dlg.open = False
+    page.update()
 
 
 def _show_snack(page: ft.Page, message: str) -> None:
@@ -136,8 +145,10 @@ def _fetch_playback_subtitle(subs, cache_key: str, dest_dir: Optional[Path] = No
             except urllib.error.HTTPError as ex:
                 logger.warning("playback subtitle %s/%s failed: HTTP %s", lang, ext, ex.code)
                 if ex.code == 429:
-                    # Rate limited: other formats of the same language will fail too.
+                    # Rate limited: skip other formats of the same language and try next language.
                     failed_langs.add(lang)
+                    import time
+                    time.sleep(0.8)
             except Exception as ex:
                 logger.warning("playback subtitle %s/%s failed: %s", lang, ext, ex)
     except Exception:
@@ -671,7 +682,7 @@ class YTVaultApp:
 
             def apply(p):
                 def _do(e):
-                    self.page.close(menu)
+                    _close_dialog(self.page, menu)
                     rebuild_video(p)
                     sub_btn.text = f"字幕 ({p.stem[:20]})"
                     _show_snack(self.page, f"已載入字幕: {p.name}")
@@ -679,14 +690,14 @@ class YTVaultApp:
                 return _do
 
             def turn_off(e):
-                self.page.close(menu)
+                _close_dialog(self.page, menu)
                 rebuild_video(None)
                 sub_btn.text = "字幕 (關)"
                 _show_snack(self.page, "已關閉字幕")
                 self.page.update()
 
             def download_subs(e):
-                self.page.close(menu)
+                _close_dialog(self.page, menu)
                 if not url:
                     _show_snack(self.page, "冇原始 URL，無法下載字幕")
                     return
@@ -705,7 +716,7 @@ class YTVaultApp:
                 title=ft.Text("字幕"),
                 content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=280),
             )
-            self.page.open(menu)
+            _open_dialog(self.page, menu)
 
         sub_btn.on_click = open_sub_menu
 
@@ -908,7 +919,7 @@ class YTVaultApp:
                         return
                     def pick(lang):
                         def _do(e):
-                            self.page.close(menu)
+                            _close_dialog(self.page, menu)
                             if lang is None:
                                 _rebuild_with_sub(None)
                                 sub_btn.text = "字幕 (關)"
@@ -938,7 +949,7 @@ class YTVaultApp:
                         title=ft.Text("選擇字幕"),
                         content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=300),
                     )
-                    self.page.open(menu)
+                    _open_dialog(self.page, menu)
 
                 sub_btn.on_click = _open_sub_menu
                 if current_sub_lang:
@@ -952,7 +963,7 @@ class YTVaultApp:
                     options = [1080, 720, 480, 360, 240]
                     def pick(h):
                         def _do(e):
-                            self.page.close(qmenu)
+                            _close_dialog(self.page, qmenu)
                             current_height["h"] = h
                             quality_btn.text = f"{h}p"
                             body.content = ft.Column(
@@ -969,7 +980,7 @@ class YTVaultApp:
                         title=ft.Text("選擇解像度"),
                         content=ft.Column(items, tight=True),
                     )
-                    self.page.open(qmenu)
+                    _open_dialog(self.page, qmenu)
 
                 quality_btn.on_click = _open_quality_menu
                 quality_btn.text = f"{current_height['h']}p"
@@ -1295,7 +1306,7 @@ class YTVaultApp:
                         if not chosen:
                             _show_snack(self.page, "請至少選一種語言")
                             return
-                        self.page.close(picker)
+                        _close_dialog(self.page, picker)
                         self.sub_status.value = f"正在下載字幕: {', '.join(chosen)}"
                         self.page.update()
                         def dl():
@@ -1317,11 +1328,11 @@ class YTVaultApp:
                             tight=True, scroll=ft.ScrollMode.AUTO, height=320,
                         ),
                         actions=[
-                            ft.TextButton("取消", on_click=lambda e: self.page.close(picker)),
+                            ft.TextButton("取消", on_click=lambda e: _close_dialog(self.page, picker)),
                             ft.TextButton("下載", on_click=do_download),
                         ],
                     )
-                    self.page.open(picker)
+                    _open_dialog(self.page, picker)
                     self.page.update()
                 # Schedule on UI
                 self.page.run_thread(show_picker) if hasattr(self.page, "run_thread") else show_picker()
@@ -1350,9 +1361,9 @@ class YTVaultApp:
                 height=420,
                 padding=10,
             ),
-            actions=[ft.TextButton("關閉", on_click=lambda e: self.page.close(dlg))],
+            actions=[ft.TextButton("關閉", on_click=lambda e: _close_dialog(self.page, dlg))],
         )
-        self.page.open(dlg)
+        _open_dialog(self.page, dlg)
         self.page.update()
 
     def _open_translate_menu(self, e=None):
@@ -1361,7 +1372,7 @@ class YTVaultApp:
             def _set(ev):
                 self.target_lang_dropdown.value = lang
                 self.page.update()
-                self.page.close(dlg)
+                _close_dialog(self.page, dlg)
             return _set
         dlg = ft.AlertDialog(
             title=ft.Text("翻譯成邊種語言"),
@@ -1373,7 +1384,7 @@ class YTVaultApp:
                 ft.TextButton("韓文 (ko)", on_click=set_lang("ko", "韓文")),
             ], tight=True, spacing=4),
         )
-        self.page.open(dlg)
+        _open_dialog(self.page, dlg)
 
     def _on_translate(self, e=None, mode="sub"):
         """mode='sub' → translate subtitles only; mode='audio' → full dub (sub + TTS)."""
@@ -1430,7 +1441,7 @@ class YTVaultApp:
         ]
         def pick(fmt_id, is_audio):
             def _do(e):
-                self.page.close(dlg)
+                _close_dialog(self.page, dlg)
                 preset = get_format(fmt_id)
                 if hasattr(self, "quality_dropdown"):
                     self.quality_dropdown.value = fmt_id
@@ -1453,9 +1464,9 @@ class YTVaultApp:
         dlg = ft.AlertDialog(
             title=ft.Text(f"{action_name} — 選擇品質"),
             content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=340),
-            actions=[ft.TextButton("取消", on_click=lambda e: self.page.close(dlg))],
+            actions=[ft.TextButton("取消", on_click=lambda e: _close_dialog(self.page, dlg))],
         )
-        self.page.open(dlg)
+        _open_dialog(self.page, dlg)
 
     def _on_download(self, e):
         url = (self.url_field.value or "").strip()
@@ -1567,7 +1578,7 @@ class YTVaultApp:
                         video = _build_video(path)
                         dlg.content = ft.Container(video, width=640, height=360)
                         self.page.update()
-                        self.page.close(lang_dlg)
+                        _close_dialog(self.page, lang_dlg)
                         _show_snack(self.page, f"已載入字幕: {path.name}")
                     return _do
                 items = [ft.TextButton(s.name, on_click=pick(s)) for s in srts]
@@ -1575,7 +1586,7 @@ class YTVaultApp:
                     title=ft.Text("選擇字幕語言"),
                     content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO),
                 )
-                self.page.open(lang_dlg)
+                _open_dialog(self.page, lang_dlg)
 
             dlg = ft.AlertDialog(
                 title=ft.Row([
