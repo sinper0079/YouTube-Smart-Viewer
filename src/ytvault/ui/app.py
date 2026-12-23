@@ -925,15 +925,41 @@ class YTVaultApp:
                 expand=True,
                 autoplay=True,
             )
-            # Language switcher icon: list nearby SRT files for this title
+            def _build_video(sub_path: Path | None = None):
+                from flet_video import Video, VideoMedia
+                kwargs = {}
+                try:
+                    from flet_video.types import VideoSubtitleConfiguration, VideoSubtitleTrack
+                    if sub_path and sub_path.exists():
+                        track = VideoSubtitleTrack(src=str(sub_path), title=sub_path.stem, language="und")
+                        kwargs["subtitle_configuration"] = VideoSubtitleConfiguration(tracks=[track])
+                except Exception:
+                    pass
+                media = VideoMedia(stream_url)
+                return Video(playlist=[media], expand=True, autoplay=True, **kwargs)
+
+            video = _build_video()
+
             def _lang_menu(ev):
                 base = Path(self.downloader.base_download_path) if self.downloader else Path(".")
-                srts = list(base.rglob("*.srt"))[:12]
+                srts = list(base.rglob("*.srt"))[:15]
                 if not srts:
                     _show_snack(self.page, "未找到已翻譯字幕檔")
                     return
-                items = [ft.TextButton(s.name, on_click=lambda e, path=s: (_show_snack(self.page, f"已選擇: {path.name}"), self.page.close(lang_dlg))) for s in srts]
-                lang_dlg = ft.AlertDialog(title=ft.Text("選擇字幕語言"), content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO))
+                def pick(path: Path):
+                    def _do(e):
+                        nonlocal video
+                        video = _build_video(path)
+                        dlg.content = ft.Container(video, width=640, height=360)
+                        self.page.update()
+                        self.page.close(lang_dlg)
+                        _show_snack(self.page, f"已載入字幕: {path.name}")
+                    return _do
+                items = [ft.TextButton(s.name, on_click=pick(s)) for s in srts]
+                lang_dlg = ft.AlertDialog(
+                    title=ft.Text("選擇字幕語言"),
+                    content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO),
+                )
                 self.page.open(lang_dlg)
 
             dlg = ft.AlertDialog(
