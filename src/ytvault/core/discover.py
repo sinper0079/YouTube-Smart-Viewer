@@ -290,36 +290,47 @@ class Discoverer:
         return items
 
     def _bilibili_search(self, query: str) -> List[PosterItem]:
-        # bilisearch flat entries only carry an av id/url, so resolve metadata
-        # (title + cover) per video with yt-dlp, download=False.
+        # bilisearch flat entries often only carry an av id/url.
+        # Resolve metadata per video, but keep a usable fallback so one failure
+        # does not empty the whole recommendation row.
         with self._ydl(flat=True) as ydl:
             info = ydl.extract_info(f"bilisearch{self.limit}:{query}", download=False)
-        urls = [e.get("url") for e in (info or {}).get("entries") or [] if e and e.get("url")]
+        entries = [e for e in (info or {}).get("entries") or [] if e and e.get("url")]
 
-        def resolve(u: str) -> Optional[PosterItem]:
+        def resolve(e: dict) -> Optional[PosterItem]:
+            u = e.get("url") or ""
+            # Fallback from flat entry (title/id may still be present)
+            fallback = PosterItem(
+                title=e.get("title") or e.get("id") or u,
+                url=u,
+                thumbnail=_best_thumb(e) or "",
+                channel=e.get("uploader") or "",
+                duration=e.get("duration"),
+                view_count=e.get("view_count"),
+                site="bilibili",
+            )
             try:
                 with self._ydl(flat=False) as ydl:
                     d = ydl.extract_info(u, download=False)
+                if d:
+                    thumb = d.get("thumbnail") or _best_thumb(d) or fallback.thumbnail
+                    if thumb and thumb.startswith("http://"):
+                        thumb = "https://" + thumb[len("http://"):]
+                    return PosterItem(
+                        title=d.get("title") or fallback.title,
+                        url=d.get("webpage_url") or u,
+                        thumbnail=thumb,
+                        channel=d.get("uploader") or fallback.channel,
+                        duration=d.get("duration") or fallback.duration,
+                        view_count=d.get("view_count") or fallback.view_count,
+                        site="bilibili",
+                    )
             except Exception:
-                logger.debug("bilibili resolve failed: %s", u, exc_info=True)
-                return None
-            if not d:
-                return None
-            thumb = d.get("thumbnail") or _best_thumb(d) or ""
-            if thumb.startswith("http://"):
-                thumb = "https://" + thumb[len("http://"):]
-            return PosterItem(
-                title=d.get("title") or u,
-                url=d.get("webpage_url") or u,
-                thumbnail=thumb,
-                channel=d.get("uploader") or "",
-                duration=d.get("duration"),
-                view_count=d.get("view_count"),
-                site="bilibili",
-            )
+                logger.debug("bilibili resolve failed, using fallback: %s", u, exc_info=True)
+            return fallback if fallback.url else None
 
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            resolved = list(pool.map(resolve, urls[: self.limit]))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            resolved = list(pool.map(resolve, entries[: self.limit]))
         return [r for r in resolved if r]
 
     def channel(self, url: str, site: str = "youtube") -> List[PosterItem]:
