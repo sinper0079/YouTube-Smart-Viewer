@@ -262,8 +262,6 @@ class YTVaultApp:
 
         self.home_view = ft.Column(
             [
-                self.home_dl_status,
-                self.home_dl_bar,
                 self.poster_browser.root,
             ],
             scroll=ft.ScrollMode.AUTO,
@@ -272,6 +270,8 @@ class YTVaultApp:
 
         self.queue_view = ft.Column(
             [
+                self.home_dl_status,
+                self.home_dl_bar,
                 *build_queue_controls(
                     self.queue_list,
                     on_start=self._on_queue_start,
@@ -915,7 +915,7 @@ class YTVaultApp:
         self.home_dl_status.visible = True
         self.home_dl_bar.value = 0
         self.home_dl_bar.visible = True
-        _show_snack(self.page, "已開始下載，進度會顯示喺主頁頂部")
+        _show_snack(self.page, "已開始下載，進度顯示喺下載佇列")
         self.page.update()
 
         def task():

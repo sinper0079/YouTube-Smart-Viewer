@@ -144,6 +144,25 @@ class DownloadQueue:
                     self.downloader.download(url, category=eff_category, quality=quality,
                                              audio_only=audio_only, is_playlist=is_playlist,
                                              format_id=format_id)
+                    # If we still only have the URL as title, try to pick it from the newest file
+                    if meta.get("title") == url or not meta.get("title"):
+                        try:
+                            from pathlib import Path as _P
+                            base = self.downloader.base_download_path
+                            newest = max(
+                                (p for p in base.rglob("*") if p.is_file() and not p.name.startswith(".")),
+                                key=lambda p: p.stat().st_mtime,
+                                default=None,
+                            )
+                            if newest:
+                                # Strip the [id].ext suffix
+                                name = newest.stem
+                                if "[" in name and name.endswith("]"):
+                                    name = name[:name.rfind("[")].strip()
+                                if name:
+                                    meta["title"] = name
+                        except Exception:
+                            pass
                     with self._lock:
                         self.history.append({
                             "url": url,
