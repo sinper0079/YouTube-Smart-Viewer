@@ -65,21 +65,30 @@ def _list_item(p: Path, on_play, on_delete, size: str) -> ft.Control:
 
 
 def _grid_item(p: Path, on_play, on_delete, size: str) -> ft.Control:
-    w, h = _THUMB[size]
+    # Height scales with size; width comes from expand so the row fills the screen.
+    h = {"small": 110, "medium": 160, "large": 200}.get(size, 160)
+    thumb = _thumbnail_url(p)
+    if thumb:
+        img_kw = {"src": thumb, "expand": True, "height": h}
+        if _FIT_COVER is not None:
+            img_kw["fit"] = _FIT_COVER
+        image = ft.Image(**img_kw)
+    else:
+        image = ft.Container(height=h, bgcolor="#222222", alignment=ft.Alignment.CENTER,
+                             content=ft.Icon(ICONS.MOVIE if hasattr(ICONS, "MOVIE") else ICONS.PLAY_ARROW))
     return ft.Container(
-        width=w + 16,
+        expand=True,
         content=ft.Column(
             [
                 ft.Stack(
                     [
-                        _thumb(p, w, h),
+                        image,
                         ft.Container(
                             content=ft.IconButton(ICONS.PLAY_ARROW, icon_color="white",
                                                    on_click=lambda e, path=p: on_play(path)),
                             alignment=ft.Alignment.CENTER,
                         ),
                     ],
-                    width=w,
                     height=h,
                 ),
                 ft.Text(p.name, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, size=12),
@@ -139,10 +148,13 @@ def build_library_view(
         for p in shown:
             row.append(_grid_item(p, on_play, on_delete, size))
             if len(row) == runs:
-                items.append(ft.Row(row, spacing=12))
+                items.append(ft.Row(row, spacing=8, expand=True))
                 row = []
         if row:
-            items.append(ft.Row(row, spacing=12))
+            # Pad so the last row still shares width evenly
+            while len(row) < runs:
+                row.append(ft.Container(expand=True))
+            items.append(ft.Row(row, spacing=8, expand=True))
     else:
         for p in shown:
             items.append(_list_item(p, on_play, on_delete, size))
