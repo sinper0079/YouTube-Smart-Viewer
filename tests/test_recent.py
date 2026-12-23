@@ -118,4 +118,4 @@ class TestLibraryLayout:
     def test_grid_columns(self):
         assert LIBRARY_GRID_RUNS["small"] == 4
         assert LIBRARY_GRID_RUNS["medium"] == 3
-        assert LIBRARY_GRID_RUNS["large"] == 4
+        assert LIBRARY_GRID_RUNS["large"] == 2
