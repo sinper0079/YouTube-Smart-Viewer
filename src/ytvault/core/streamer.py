@@ -67,40 +67,48 @@ class YTStreamer:
             f"bestvideo[height<=?{max_height}]+bestaudio/"
             "bestvideo+bestaudio/best"
         )
-        # Some videos return a false "DRM protected" when forced to android/tv clients.
-        # Try a sequence of client sets; fall back on DRM / unavailable errors.
+        # Some videos return a false "DRM protected" or "format not available"
+        # depending on the player client. Try several client sets and looser formats.
         client_sets = [
-            ["android", "tv", "web"],   # preferred for direct URLs
-            ["web", "android"],         # web often bypasses false DRM
+            ["web"],                    # web rarely falsely reports DRM
+            ["android", "web"],
             ["tv", "web"],
-            None,                       # yt-dlp default clients
+            None,                       # yt-dlp default
+        ]
+        format_tries = [
+            fmt,
+            "best[height<=720]/best",   # very lenient fallback
+            "best",
         ]
         last_err = None
         info = None
         for clients in client_sets:
-            opts = {
-                "quiet": True,
-                "no_warnings": True,
-                "skip_download": True,
-                "format": fmt,
-                "socket_timeout": 20,
-                "retries": 5,
-                "fragment_retries": 5,
-                "format_sort": ["res:720", "proto:https", "vcodec:h264", "acodec:aac", "fps"],
-            }
-            if clients:
-                opts["extractor_args"] = {"youtube": {"player_client": clients}}
-            try:
-                with YoutubeDL(opts) as ydl:
-                    info = ydl.extract_info(url, download=False)
-                if info:
-                    break
-            except Exception as e:
-                msg = str(e).replace("ERROR: ", "").strip() or e.__class__.__name__
-                last_err = msg
-                # Only retry on DRM / unavailable style errors; raise others immediately
-                if "DRM" not in msg and "unavailable" not in msg.lower() and "private" not in msg.lower():
-                    raise RuntimeError(msg)
+            for try_fmt in format_tries:
+                opts = {
+                    "quiet": True,
+                    "no_warnings": True,
+                    "skip_download": True,
+                    "format": try_fmt,
+                    "socket_timeout": 20,
+                    "retries": 3,
+                    "fragment_retries": 3,
+                    "format_sort": ["res:720", "proto:https", "vcodec:h264", "acodec:aac", "fps"],
+                }
+                if clients:
+                    opts["extractor_args"] = {"youtube": {"player_client": clients}}
+                try:
+                    with YoutubeDL(opts) as ydl:
+                        info = ydl.extract_info(url, download=False)
+                    if info:
+                        break
+                except Exception as e:
+                    msg = str(e).replace("ERROR: ", "").strip() or e.__class__.__name__
+                    last_err = msg
+                    # Retry on DRM, format-not-available, or unavailable
+                    if not any(k in msg.lower() for k in ("drm", "unavailable", "format", "private")):
+                        raise RuntimeError(msg)
+            if info:
+                break
         if not info:
             raise RuntimeError(last_err or "無法取得影片資訊")
         if not info:

@@ -253,8 +253,19 @@ class YTDownloader:
         self._apply_settings(ydl_opts)
 
         logger.info(f"Downloading {'playlist' if is_playlist else 'video'} {url} to {target_dir}")
-        with YoutubeDL(ydl_opts) as ydl:
-            ydl.download([url])
+        # Retry with looser format if the requested one is unavailable
+        try:
+            with YoutubeDL(ydl_opts) as ydl:
+                ydl.download([url])
+        except Exception as e:
+            msg = str(e)
+            if "format" in msg.lower() and "not available" in msg.lower():
+                logger.warning("Requested format unavailable, retrying with best: %s", msg)
+                ydl_opts["format"] = "best"
+                with YoutubeDL(ydl_opts) as ydl:
+                    ydl.download([url])
+            else:
+                raise
 
         files = [
             p for p in target_dir.rglob("*")
