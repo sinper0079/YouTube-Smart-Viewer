@@ -116,43 +116,50 @@ def _playback_subtitle_candidates(subs):
                         yield lang, ext, sub_url
 
 
-def _fetch_playback_subtitle(subs, cache_key: str, dest_dir: Optional[Path] = None, url: str = "", downloader=None) -> Optional[tuple]:
+def _fetch_playback_subtitle(subs, cache_key: str, dest_dir: Optional[Path] = None, url: str = "", downloader=None, prefer_langs=None) -> Optional[tuple]:
     """Download the best playback subtitle to a local file.
 
-    Prefers yt-dlp (cookies + proper headers) over raw urllib to avoid 429.
+    Tries one language at a time with a short delay to avoid 429.
     Returns (path, lang) or None. Never raises.
     """
     import hashlib
     import tempfile
+    import time
 
     try:
         dest_dir = Path(dest_dir) if dest_dir else Path(tempfile.gettempdir()) / "ytvault_playback_subs"
         dest_dir.mkdir(parents=True, exist_ok=True)
         safe_key = hashlib.sha1(cache_key.encode("utf-8")).hexdigest()[:16]
 
-        # Prefer yt-dlp download (handles cookies and rate limits)
-        if url and downloader is not None:
-            try:
-                files = downloader.download_subtitles(url, langs=["zh-HK", "zh-Hant", "zh", "en", "en-orig"], out_dir=dest_dir)
-                for p in files:
-                    if p.suffix.lower() in (".vtt", ".srt") and p.stat().st_size > 0:
-                        # Infer lang from filename if possible
-                        lang = "und"
-                        name = p.stem.lower()
-                        for cand in ("zh-hk", "zh-hant", "zh-tw", "zh", "en"):
-                            if cand in name:
-                                lang = cand
-                                break
-                        logger.info("playback subtitle via yt-dlp: %s", p)
-                        return p, lang
-            except Exception as ex:
-                logger.warning("yt-dlp subtitle download failed: %s", ex)
+        # Cache hit first
+        for p in dest_dir.glob(f"{safe_key}.*"):
+            if p.suffix.lower() in (".vtt", ".srt") and p.stat().st_size > 0:
+                lang = "und"
+                for cand in ("zh-hk", "zh-hant", "zh-tw", "zh", "en"):
+                    if cand in p.stem.lower():
+                        lang = cand
+                        break
+                return p, lang
 
-        # Fallback: direct download (may 429)
-        failed_langs = set()
+        langs = prefer_langs or ["zh-Hant", "zh-HK", "zh", "en"]
+        # One language at a time, with delay, to avoid 429
+        if url and downloader is not None:
+            for i, lang in enumerate(langs):
+                if i > 0:
+                    time.sleep(1.2)
+                try:
+                    files = downloader.download_subtitles(url, langs=[lang], out_dir=dest_dir)
+                    for p in files:
+                        if p.suffix.lower() in (".vtt", ".srt") and p.stat().st_size > 0:
+                            logger.info("playback subtitle via yt-dlp: %s", p)
+                            return p, lang
+                except Exception as ex:
+                    logger.warning("yt-dlp subtitle %s failed: %s", lang, ex)
+                    if "429" in str(ex):
+                        time.sleep(2.0)
+
+        # Fallback: direct download, one at a time
         for lang, ext, sub_url in _playback_subtitle_candidates(subs):
-            if lang in failed_langs:
-                continue
             dest = dest_dir / f"{safe_key}.{lang}.{ext}"
             try:
                 if dest.exists() and dest.stat().st_size > 0:
@@ -168,7 +175,7 @@ def _fetch_playback_subtitle(subs, cache_key: str, dest_dir: Optional[Path] = No
             except Exception as ex:
                 logger.warning("playback subtitle %s/%s failed: %s", lang, ext, ex)
                 if "429" in str(ex):
-                    failed_langs.add(lang)
+                    time.sleep(1.5)
     except Exception:
         logger.warning("playback subtitle lookup failed", exc_info=True)
     return None
@@ -789,7 +796,8 @@ class YTVaultApp:
             self.page.on_keyboard_event = None
 
         def download_this(_e=None):
-            close()
+            # Do not close the player first — that dismisses the quality dialog.
+            # Open the picker on top; the player stays until the user chooses.
             self.url_field.value = url
             self._on_download(None)
 
@@ -932,7 +940,7 @@ class YTVaultApp:
                                 try:
                                     forced = {"manual": {lang: (subs.get("manual") or {}).get(lang, [])},
                                               "auto": {lang: (subs.get("auto") or {}).get(lang, [])}}
-                                    fetched = _fetch_playback_subtitle(forced, url + "|" + lang, url=url, downloader=self.downloader)
+                                    fetched = _fetch_playback_subtitle(forced, url + "|" + lang, url=url, downloader=self.downloader, prefer_langs=[lang])
                                     if fetched:
                                         path, got_lang = fetched
                                         _rebuild_with_sub(path, display)
