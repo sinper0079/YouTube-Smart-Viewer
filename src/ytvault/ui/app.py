@@ -555,18 +555,27 @@ class YTVaultApp:
 
     # ------------------------------------------------------- playback
     def _find_local_video(self, url: str) -> Optional[Path]:
-        """Return a downloaded video file for this URL if one exists."""
+        """Return a downloaded video file for this URL if one exists.
+        Matches by the YouTube video ID that appears in the filename as [id].
+        """
         try:
             import re
-            m = re.search(r"(?:v=|youtu\.be/|/video/)([A-Za-z0-9_-]{6,})", url)
+            m = re.search(r"(?:v=|youtu\.be/|/shorts/|/embed/|/video/)([A-Za-z0-9_-]{6,})", url or "")
             if not m:
                 return None
             vid = m.group(1)
             base = Path(self.downloader.base_download_path) if self.downloader else None
             if not base or not base.exists():
                 return None
-            for p in base.rglob(f"*[{vid}]*"):
-                if p.is_file() and p.suffix.lower() in (".mp4", ".mkv", ".webm", ".m4v", ".mov"):
+            # Filename template is "... [VIDEOID].ext"
+            # Do not use glob with raw [ ] — they are character classes.
+            needle = f"[{vid}]"
+            for p in base.rglob("*"):
+                if not p.is_file():
+                    continue
+                if p.suffix.lower() not in (".mp4", ".mkv", ".webm", ".m4v", ".mov"):
+                    continue
+                if needle in p.stem or needle in p.name:
                     return p
         except Exception:
             logger.debug("local video lookup failed", exc_info=True)
