@@ -999,7 +999,10 @@ class YTVaultApp:
                     new_kwargs = {}
                     if pb.get("audio"):
                         from flet_video.types import VideoConfiguration
-                        new_kwargs["configuration"] = VideoConfiguration(mpv_properties={"audio-file": pb["audio"]})
+                        props = {"audio-file": pb["audio"]}
+                        if "bilibili" in (url or "").lower() or "b23.tv" in (url or "").lower():
+                            props["referrer"] = "https://www.bilibili.com/"
+                        new_kwargs["configuration"] = VideoConfiguration(mpv_properties=props)
                     if path_or_none:
                         from flet_video.types import VideoSubtitleTrack
                         track = VideoSubtitleTrack(src=str(path_or_none), title=lang or "sub", language=lang or "und")
