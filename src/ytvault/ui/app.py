@@ -389,6 +389,8 @@ class YTVaultApp:
         )
 
         self.library_container = ft.Container(expand=True)
+        self.library_layout = "list"
+        self.library_size = "medium"
         self._rebuild_library_view()
 
         self.subs_view = self._build_subscriptions_view()
@@ -1189,12 +1191,22 @@ class YTVaultApp:
     def _rebuild_library_view(self, files=None):
         if files is None:
             files = self.library.list_files(limit=200)
+        layout = getattr(self, "library_layout", "list")
+        size = getattr(self, "library_size", "medium")
         self.library_container.content = build_library_view(
             files,
             on_play=self._play_local,
             on_delete=self._on_library_delete,
             on_search=self._on_library_search,
+            layout=layout,
+            size=size,
+            on_mode_change=self._on_library_mode,
         )
+
+    def _on_library_mode(self, layout: str, size: str):
+        self.library_layout = layout
+        self.library_size = size
+        self._refresh_library()
 
     def _refresh_library(self):
         self._rebuild_library_view()
@@ -1203,18 +1215,8 @@ class YTVaultApp:
     def _on_library_search(self, query: str):
         query = (query or "").strip()
         files = self.library.search(query) if query else self.library.list_files(limit=200)
-        # Update only the list inside the existing view so the search box keeps focus.
-        view = self.library_container.content
-        try:
-            list_view = view.controls[2]
-            list_view.controls.clear()
-            from ytvault.ui.library_view import _file_row
-            for p in files[:30]:
-                list_view.controls.append(_file_row(p, self._play_local, self._on_library_delete))
-            self.page.update()
-        except Exception:
-            self._rebuild_library_view(files)
-            self.page.update()
+        self._rebuild_library_view(files)
+        self.page.update()
 
     def _on_library_delete(self, path: Path):
         if self.library.delete(Path(path)):
