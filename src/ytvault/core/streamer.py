@@ -72,11 +72,18 @@ class YTStreamer:
             "no_warnings": True,
             "skip_download": True,
             "format": fmt,
-            "socket_timeout": 15,
-            "retries": 3,
-            "fragment_retries": 3,
-            # Prefer formats that can start quickly
-            "format_sort": ["res:720", "proto:https", "vcodec:h264", "acodec:aac"],
+            "socket_timeout": 20,
+            "retries": 5,
+            "fragment_retries": 5,
+            # Prefer formats that start quickly and stay compatible with the player.
+            "format_sort": ["res:720", "proto:https", "vcodec:h264", "acodec:aac", "fps"],
+            # Mild YouTube client preference to reduce 403 / aggressive throttling.
+            # android/tv clients are generally more stable for direct URLs.
+            "extractor_args": {
+                "youtube": {
+                    "player_client": ["android", "tv", "web"],
+                }
+            },
         }
         try:
             with YoutubeDL(opts) as ydl:
