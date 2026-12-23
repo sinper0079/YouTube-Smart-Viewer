@@ -1562,6 +1562,8 @@ class YTVaultApp:
         if self.current_info and getattr(self.current_info, "title", None):
             return self.current_info.title
         return fallback or url
+
+    def _on_download(self, e):
         url = (self.url_field.value or "").strip()
         if not url:
             return
