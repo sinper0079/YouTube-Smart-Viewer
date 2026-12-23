@@ -1104,14 +1104,24 @@ class YTVaultApp:
         try:
             self.config.user_settings = s
             if s.base_download_path:
-                self.config.base_download_path = Path(s.base_download_path)
+                new_base = Path(s.base_download_path)
+                new_base.mkdir(parents=True, exist_ok=True)
+                self.config.base_download_path = new_base
+                # Apply immediately so library / downloads use the new folder without restart
+                self.downloader.base_download_path = new_base
+                self.library.base_path = new_base
+                self.organizer.base_path = new_base
+                self.organizer.categories_file = new_base / "categories.json"
+                self.organizer.categories = self.organizer._load_categories()
             self.downloader.settings = s
             self.downloader.cookiefile = Path(s.cookiefile) if s.cookiefile else None
             self.playlist_switch.value = s.allow_playlist
             self.poster_browser.reload(force=True)
             self.quality_dropdown.value = s.quick_format
             self.page.theme_mode = ft.ThemeMode.DARK if s.dark_mode else ft.ThemeMode.LIGHT
-            self.settings_status.value = "已儲存（下載資料夾變更於下次啟動生效）"
+            self._refresh_categories()
+            self._refresh_library()
+            self.settings_status.value = "已儲存（下載資料夾已即時生效）"
         except Exception as ex:
             self.settings_status.value = f"儲存失敗: {ex}"
         self.page.update()
