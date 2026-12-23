@@ -1,6 +1,6 @@
 """
 Unit tests for recent fixes: subtitle candidate selection,
-library thumbnail extraction, and queue history save.
+library thumbnail extraction, queue history save, and download formats.
 """
 
 from pathlib import Path
@@ -9,6 +9,7 @@ import pytest
 
 from ytvault.core.subtitle_select import playback_subtitle_candidates, thumbnail_url_from_filename
 from ytvault.core.queue_manager import DownloadQueue
+from ytvault.core.format_catalog import get_format
 
 
 class TestSubtitleCandidates:
@@ -81,3 +82,22 @@ class TestQueueHistory:
         q.history.append({"url": "u", "status": "failed"})
         q._save_history()
         assert hist.exists()
+
+
+class TestDownloadMenuFormats:
+    """Formats offered by the player download popup must exist."""
+
+    def test_video_presets(self):
+        for fid in ("1080", "720", "480", "360"):
+            fmt = get_format(fid)
+            assert fmt.id == fid
+            assert fmt.audio_only is False
+
+    def test_audio_presets(self):
+        for fid in ("mp3", "flac"):
+            fmt = get_format(fid)
+            assert fmt.audio_only is True
+
+    def test_script_preset(self):
+        fmt = get_format("script")
+        assert fmt.id == "script"
