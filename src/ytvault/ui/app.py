@@ -518,11 +518,13 @@ class YTVaultApp:
             self._refresh_queue()
             _show_snack(self.page, f"已加入佇列: {title or url}")
 
+        sub_btn = ft.TextButton("字幕", icon=ICONS.SUBTITLES if hasattr(ICONS, "SUBTITLES") else ICONS.TEXT_FIELDS)
         dlg = ft.AlertDialog(
             modal=False,
             title=title_text,
             content=body,
             actions=[
+                sub_btn,
                 ft.TextButton("下載", icon=ICONS.DOWNLOAD, on_click=download_this),
                 ft.TextButton("加入佇列", icon=ICONS.QUEUE if hasattr(ICONS, "QUEUE") else ICONS.ADD, on_click=queue_this),
                 ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
@@ -562,9 +564,37 @@ class YTVaultApp:
                     # Separate audio stream: mpv plays it alongside the video via audio-file.
                     kwargs["configuration"] = VideoConfiguration(mpv_properties={"audio-file": pb["audio"]})
                 media = VideoMedia(pb["video"], http_headers=pb.get("headers") or None)
+                # Try to load a subtitle track (prefer zh-HK / zh / en)
+                sub_track = None
+                try:
+                    from flet_video.types import VideoSubtitleTrack
+                    subs = self.downloader.list_subtitles(url)
+                    # Prefer manual, then auto; prefer Cantonese/Chinese/English
+                    chosen = None
+                    for lang in ("zh-HK", "zh-Hant", "zh", "yue", "en"):
+                        if lang in (subs.get("manual") or {}):
+                            chosen = (subs["manual"][lang][0].get("url"), lang)
+                            break
+                        if lang in (subs.get("auto") or {}):
+                            chosen = (subs["auto"][lang][0].get("url"), lang)
+                            break
+                    if chosen and chosen[0]:
+                        sub_track = VideoSubtitleTrack(src=chosen[0], title=chosen[1], language=chosen[1])
+                except Exception:
+                    sub_track = None
+                if sub_track:
+                    from flet_video.types import VideoSubtitleConfiguration
+                    kwargs["subtitle_configuration"] = VideoSubtitleConfiguration(tracks=[sub_track])
                 video = Video(playlist=[media], expand=True, autoplay=True, **kwargs)
                 state["video"] = video
                 body.content = video
+                # Wire subtitle button to show a note (native track is already attached if available)
+                def _toggle_sub(_e=None):
+                    if sub_track:
+                        _show_snack(self.page, f"字幕已載入: {sub_track.title}")
+                    else:
+                        _show_snack(self.page, "呢條片冇可用字幕")
+                sub_btn.on_click = _toggle_sub
                 if pb.get("title"):
                     title_text.value = pb["title"]
                 self.status_text.value = "播放中"

@@ -59,11 +59,12 @@ class YTStreamer:
         # Prefer progressive (combined video+audio) formats for reliable sound and faster start.
         # Separate DASH streams often produce silent playback in flet-video / mpv audio-file.
         # Lower height first so the player can start sooner; fall back to separate only if needed.
-        # Lenient format selection. Without a JS runtime (deno/node) yt-dlp
-        # may miss many formats, so we keep falling back to "best".
+        # Prefer progressive (muxed) formats so the player has sound without
+        # needing a separate audio stream. Fall back to separate only if needed.
         fmt = (
             f"best[acodec!=none][vcodec!=none][height<=720]/"
-            f"best[height<=720]/best[height<=?{max_height}]/best"
+            f"best[acodec!=none][vcodec!=none][height<=?{max_height}]/"
+            f"best[height<=720]/best"
         )
         # Some videos return a false "DRM protected" or "format not available"
         # depending on the player client. Try several client sets and looser formats.
