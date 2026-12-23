@@ -128,6 +128,9 @@ class YTVaultApp:
         self.playlist_switch = ft.Switch(label="整個播放清單", value=bool(self.settings.allow_playlist))
         self.progress_bar = ft.ProgressBar(value=0, visible=False)
         self.status_text = ft.Text("")
+        # Always-visible download feedback on the home page (poster downloads don't open the link panel)
+        self.home_dl_status = ft.Text("", size=13, color="#4CAF50", visible=False)
+        self.home_dl_bar = ft.ProgressBar(value=0, visible=False, color="#4CAF50")
         self.video_player = None
         self.current_info: Optional[VideoInfo] = None
 
@@ -243,6 +246,8 @@ class YTVaultApp:
 
         self.home_view = ft.Column(
             [
+                self.home_dl_status,
+                self.home_dl_bar,
                 self.poster_browser.root,
             ],
             scroll=ft.ScrollMode.AUTO,
@@ -729,6 +734,12 @@ class YTVaultApp:
         self.progress_bar.visible = True
         self.progress_bar.value = 0
         self.status_text.value = "開始下載..."
+        # Home-page visible feedback (works even when link panel is closed)
+        self.home_dl_status.value = f"開始下載 · {category or '未分類'} · {url[:50]}"
+        self.home_dl_status.visible = True
+        self.home_dl_bar.value = 0
+        self.home_dl_bar.visible = True
+        _show_snack(self.page, "已開始下載，進度會顯示喺主頁頂部")
         self.page.update()
 
         def task():
@@ -746,8 +757,11 @@ class YTVaultApp:
                 self._refresh_library()
             except Exception as ex:
                 self.status_text.value = f"下載失敗: {ex}"
+                self.home_dl_status.value = f"下載失敗: {ex}"
+                self.home_dl_status.visible = True
             finally:
                 self.progress_bar.visible = False
+                # Keep home status visible for a moment so user sees the result
                 self.page.update()
 
         threading.Thread(target=task, daemon=True).start()
@@ -808,11 +822,20 @@ class YTVaultApp:
     def _on_progress(self, progress):
         if progress.percent:
             self.progress_bar.value = progress.percent / 100
+            self.home_dl_bar.value = progress.percent / 100
         if progress.status == "downloading":
             speed = f"{progress.speed/1024/1024:.1f} MB/s" if progress.speed else ""
-            self.status_text.value = f"下載中 {progress.percent:.1f}% {speed}"
+            msg = f"下載中 {progress.percent:.1f}% {speed}"
+            self.status_text.value = msg
+            self.home_dl_status.value = msg
+            self.home_dl_status.visible = True
+            self.home_dl_bar.visible = True
         elif progress.status == "finished":
             self.status_text.value = "完成"
+            self.home_dl_status.value = "下載完成"
+            self.home_dl_bar.value = 1
+            self.home_dl_status.visible = True
+            self.home_dl_bar.visible = True
         self.page.update()
 
     def _add_category_dialog(self, e):
