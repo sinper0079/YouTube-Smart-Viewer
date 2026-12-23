@@ -954,9 +954,11 @@ class YTVaultApp:
                 if pb.get("audio"):
                     from flet_video.types import VideoConfiguration
                     props = {"audio-file": pb["audio"]}
-                    # Bilibili rejects audio requests without a Referer
                     if "bilibili" in (url or "").lower() or "b23.tv" in (url or "").lower():
+                        # Headers apply to every HTTP request, including the audio track
                         props["referrer"] = "https://www.bilibili.com/"
+                        props["http-header-fields"] = "Referer: https://www.bilibili.com/,Origin: https://www.bilibili.com"
+                        props["user-agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                     kwargs["configuration"] = VideoConfiguration(mpv_properties=props)
                 media = VideoMedia(pb["video"], http_headers=pb.get("headers") or None)
                 # Do not auto-download subtitles on play (YouTube 429s easily).
@@ -1002,6 +1004,8 @@ class YTVaultApp:
                         props = {"audio-file": pb["audio"]}
                         if "bilibili" in (url or "").lower() or "b23.tv" in (url or "").lower():
                             props["referrer"] = "https://www.bilibili.com/"
+                            props["http-header-fields"] = "Referer: https://www.bilibili.com/,Origin: https://www.bilibili.com"
+                            props["user-agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                         new_kwargs["configuration"] = VideoConfiguration(mpv_properties=props)
                     if path_or_none:
                         from flet_video.types import VideoSubtitleTrack
