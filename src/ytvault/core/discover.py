@@ -241,6 +241,12 @@ class Discoverer:
 
     def _ydl(self, flat: bool, url: str = ""):
         import yt_dlp
+        class _Silent:
+            def debug(self, msg): pass
+            def info(self, msg): pass
+            def warning(self, msg): pass
+            def error(self, msg): pass
+
         opts = {
             "quiet": True,
             "no_warnings": True,
@@ -249,7 +255,7 @@ class Discoverer:
             "playlistend": self.limit,
             "ignoreerrors": True,
             "extractor_args": {"youtube": {"player_client": ["android", "tv", "web"]}},
-            "logger": logging.getLogger("yt_dlp"),
+            "logger": _Silent(),
         }
         if flat:
             opts["extract_flat"] = True

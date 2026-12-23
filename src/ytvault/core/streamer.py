@@ -146,7 +146,17 @@ class YTStreamer:
                 "headers": headers,
             }
         elif info.get("url"):
-            result = {"video": info["url"], "audio": None, "title": title, "headers": dict(info.get("http_headers") or {})}
+            headers = dict(info.get("http_headers") or {})
+            if is_bili:
+                headers.setdefault("Referer", "https://www.bilibili.com/")
+            # If this format has no audio, attach the best audio format
+            audio_url = None
+            if info.get("acodec") in (None, "none"):
+                for f in info.get("formats") or []:
+                    if f.get("url") and f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none"):
+                        audio_url = f["url"]
+                        break
+            result = {"video": info["url"], "audio": audio_url, "title": title, "headers": headers}
         else:
             for f in info.get("formats") or []:
                 if f.get("url") and f.get("vcodec") not in (None, "none"):

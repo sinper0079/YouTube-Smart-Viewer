@@ -953,8 +953,11 @@ class YTVaultApp:
                 kwargs = {}
                 if pb.get("audio"):
                     from flet_video.types import VideoConfiguration
-                    # Separate audio stream: mpv plays it alongside the video via audio-file.
-                    kwargs["configuration"] = VideoConfiguration(mpv_properties={"audio-file": pb["audio"]})
+                    props = {"audio-file": pb["audio"]}
+                    # Bilibili rejects audio requests without a Referer
+                    if "bilibili" in (url or "").lower() or "b23.tv" in (url or "").lower():
+                        props["referrer"] = "https://www.bilibili.com/"
+                    kwargs["configuration"] = VideoConfiguration(mpv_properties=props)
                 media = VideoMedia(pb["video"], http_headers=pb.get("headers") or None)
                 # Do not auto-download subtitles on play (YouTube 429s easily).
                 # User picks a language from the subtitle button instead.
