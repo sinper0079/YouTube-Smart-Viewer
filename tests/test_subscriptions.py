@@ -27,7 +27,7 @@ class TestFormatCatalog:
     def test_presets(self):
         assert len(PRESETS) >= 5
         assert get_format("1080").id == "1080"
-        assert get_format("unknown").id == "best"
+        assert get_format("unknown").id == "bv*+ba/b"
 
 
 class TestSubscriptions:
