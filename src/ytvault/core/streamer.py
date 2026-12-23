@@ -94,6 +94,8 @@ class YTStreamer:
                     "retries": 3,
                     "fragment_retries": 3,
                     "format_sort": ["res:720", "proto:https", "vcodec:h264", "acodec:aac", "fps"],
+                    # Explicitly enable deno if present (yt-dlp only auto-detects sometimes)
+                    "js_runtimes": {"deno": {}},
                 }
                 if clients:
                     opts["extractor_args"] = {"youtube": {"player_client": clients}}

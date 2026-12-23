@@ -170,6 +170,7 @@ class YTDownloader:
         # reduce the chance of YouTube "sign in to confirm you're not a bot" / rate limits.
         ydl_opts.setdefault("sleep_requests", 0.5)
         ydl_opts.setdefault("retries", 10)
+        ydl_opts.setdefault("js_runtimes", {"deno": {}})
         ydl_opts.setdefault("fragment_retries", 10)
         # Re-extract and resume if YouTube throttles the connection hard
         ydl_opts.setdefault("throttledratelimit", 100 * 1024)  # 100 KB/s floor
