@@ -1165,7 +1165,11 @@ class YTVaultApp:
                 ok = h.get("status") == "success"
                 title = h.get("title") or h.get("url") or ""
                 dur = _fmt_duration(h.get("duration"))
-                status_txt = "成功" if ok else f"失敗: {h.get('error') or ''}"
+                if h.get("status") == "skipped":
+                    status_txt = "已跳過（已下載）"
+                    ok = True
+                else:
+                    status_txt = "成功" if ok else f"失敗: {h.get('error') or ''}"
                 sub_parts = [status_txt]
                 if dur:
                     sub_parts.append(dur)

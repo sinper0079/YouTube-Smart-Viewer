@@ -95,7 +95,7 @@ class DownloadQueue:
                     url = self.queue.pop(0)
                     self.current = url
                 # Fetch metadata early so history and progress can show title/duration
-                meta = {}
+                meta = {"title": url}
                 try:
                     info = self.downloader.get_video_info(url)
                     if info:
@@ -104,8 +104,19 @@ class DownloadQueue:
                             "duration": getattr(info, "duration", None),
                             "uploader": getattr(info, "uploader", None),
                         }
-                except Exception:
-                    meta = {"title": url}
+                except Exception as ex:
+                    logger.debug("get_video_info failed for history: %s", ex)
+                    # Light fallback: extract_flat for title only
+                    try:
+                        from yt_dlp import YoutubeDL
+                        with YoutubeDL({"quiet": True, "extract_flat": True, "skip_download": True}) as ydl:
+                            flat = ydl.extract_info(url, download=False) or {}
+                        if flat.get("title"):
+                            meta["title"] = flat["title"]
+                        if flat.get("duration"):
+                            meta["duration"] = flat["duration"]
+                    except Exception:
+                        pass
                 title_short = (meta.get("title") or url)[:60]
                 if self.on_progress:
                     self.on_progress(f"正在下載: {title_short}", 0)
@@ -118,6 +129,18 @@ class DownloadQueue:
                             eff_category = "YouTube"
                     elif "bilibili.com" in u or "b23.tv" in u:
                         eff_category = "Bilibili"
+                    # Skip if already successfully downloaded
+                    already = any(h.get("url") == url and h.get("status") == "success" for h in self.history)
+                    if already:
+                        if self.on_progress:
+                            self.on_progress(f"已下載，跳過: {(meta.get('title') or url)[:40]}", 100)
+                        with self._lock:
+                            self.history.append({
+                                "url": url, "status": "skipped",
+                                "error": "already downloaded", **meta,
+                            })
+                        self._save_history()
+                        continue
                     self.downloader.download(url, category=eff_category, quality=quality,
                                              audio_only=audio_only, is_playlist=is_playlist,
                                              format_id=format_id)

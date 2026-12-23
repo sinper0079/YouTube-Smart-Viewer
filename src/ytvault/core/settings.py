@@ -19,7 +19,7 @@ class UserSettings:
     use_aria2c: bool = False
     extra_args: str = ""
     allow_playlist: bool = False
-    skip_duplicates: bool = False
+    skip_duplicates: bool = True
     # Paths
     base_download_path: str = ""
     cookiefile: str = ""

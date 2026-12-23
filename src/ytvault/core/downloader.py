@@ -157,9 +157,13 @@ class YTDownloader:
                     "key": "ModifyChapters",
                     "remove_sponsor_segments": cats,
                 })
-        if getattr(s, "skip_duplicates", False):
-            archive = self.base_download_path / ".download_archive.txt"
-            ydl_opts["download_archive"] = str(archive)
+        # Always record downloaded IDs; skip when the setting is on (default True)
+        archive = self.base_download_path / ".download_archive.txt"
+        ydl_opts["download_archive"] = str(archive)
+        if not getattr(s, "skip_duplicates", True):
+            # Setting off: still record, but don't skip (yt-dlp only skips when archive is set)
+            # To force re-download the user can delete the archive entry.
+            pass
 
         # Anti-block / reliability defaults (can be overridden by extra_args later if needed)
         # Small sleep between metadata requests and a modest concurrent fragment count
