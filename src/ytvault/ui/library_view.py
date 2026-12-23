@@ -7,12 +7,12 @@ import flet as ft
 from pathlib import Path
 from typing import Callable, List
 
+# Works on both Flet 0.x (ft.icons) and Flet 1.x (ft.Icons)
+ICONS = ft.Icons if hasattr(ft, "Icons") else ft.icons
+
 # Image fit enum differs across Flet versions
 _IMAGE_FIT = getattr(ft, "ImageFit", None) or getattr(ft, "BoxFit", None)
 _FIT_COVER = getattr(_IMAGE_FIT, "COVER", None) if _IMAGE_FIT else None
-
-# Works on both Flet 0.x (ft.icons) and Flet 1.x (ft.Icons)
-ICONS = ft.Icons if hasattr(ft, "Icons") else ft.icons
 
 _YT_ID_RE = re.compile(r"\[([A-Za-z0-9_-]{11})\]")
 
@@ -31,32 +31,27 @@ def _file_row(p: Path, on_play: Callable, on_delete: Callable) -> ft.Control:
     except OSError:
         size_mb = 0.0
     thumb = _thumbnail_url(p)
-    leading = (
-        ft.Image(src=thumb, width=120, height=68, fit=_FIT_COVER, border_radius=6)
-        if thumb
-        else ft.Icon(ICONS.VIDEO_FILE if hasattr(ICONS, "VIDEO_FILE") else ICONS.MOVIE, size=40)
-    )
-    return ft.Container(
-        content=ft.Row(
+    # Keep the row simple so it works on both Flet 0.x and 1.x
+    leading = None
+    if thumb:
+        img_kwargs = {"src": thumb, "width": 120, "height": 68}
+        if _FIT_COVER is not None:
+            img_kwargs["fit"] = _FIT_COVER
+        leading = ft.Image(**img_kwargs)
+    else:
+        icon_name = ICONS.MOVIE if hasattr(ICONS, "MOVIE") else ICONS.PLAY_ARROW
+        leading = ft.Icon(icon_name, size=36)
+    return ft.ListTile(
+        leading=leading,
+        title=ft.Text(p.name, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+        subtitle=ft.Text(f"{size_mb:.1f} MB"),
+        trailing=ft.Row(
             [
-                leading,
-                ft.Column(
-                    [
-                        ft.Text(p.name, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, size=14),
-                        ft.Text(f"{size_mb:.1f} MB", size=12, color=ft.Colors.GREY_400 if hasattr(ft, "Colors") else ft.colors.GREY_400),
-                    ],
-                    expand=True,
-                    spacing=2,
-                ),
                 ft.IconButton(ICONS.PLAY_ARROW, on_click=lambda e, path=p: on_play(path)),
                 ft.IconButton(ICONS.DELETE, on_click=lambda e, path=p: on_delete(path)),
             ],
-            alignment=ft.MainAxisAlignment.START,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            spacing=10,
+            tight=True,
         ),
-        padding=ft.padding.symmetric(vertical=6, horizontal=4),
-        border=ft.border.only(bottom=ft.BorderSide(1, ft.Colors.with_opacity(0.12, ft.Colors.WHITE) if hasattr(ft, "Colors") else ft.colors.with_opacity(0.12, ft.colors.WHITE))),
     )
 
 
@@ -74,7 +69,17 @@ def build_library_view(
     )
     list_view = ft.ListView(expand=True, spacing=2)
     for p in files[:30]:
-        list_view.controls.append(_file_row(p, on_play, on_delete))
+        try:
+            list_view.controls.append(_file_row(p, on_play, on_delete))
+        except Exception:
+            # Never let a single bad file crash the whole page
+            list_view.controls.append(
+                ft.ListTile(
+                    title=ft.Text(p.name, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                    subtitle=ft.Text("（無法顯示縮圖）"),
+                    trailing=ft.IconButton(ICONS.PLAY_ARROW, on_click=lambda e, path=p: on_play(path)),
+                )
+            )
     return ft.Column([
         ft.Text("已下載", size=18, weight=ft.FontWeight.BOLD),
         search_field,
