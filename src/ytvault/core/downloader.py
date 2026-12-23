@@ -79,6 +79,57 @@ class YTDownloader:
                 return vi
             return VideoInfo.from_yt_dlp(info)
 
+    def list_subtitles(self, url: str) -> Dict[str, Any]:
+        """List available manual subtitles and auto-generated captions.
+
+        Returns {"manual": {lang: [...]}, "auto": {lang: [...]}, "title": str}.
+        Manual tracks are creator-uploaded; auto are YouTube's ASR (often the only ones).
+        """
+        ydl_opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+            "listsubtitles": True,
+        }
+        if self.cookiefile and Path(self.cookiefile).exists():
+            ydl_opts["cookiefile"] = str(self.cookiefile)
+        with YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        return {
+            "title": (info or {}).get("title") or "",
+            "manual": (info or {}).get("subtitles") or {},
+            "auto": (info or {}).get("automatic_captions") or {},
+        }
+
+    def download_subtitles(self, url: str, langs: Optional[List[str]] = None, out_dir: Optional[Path] = None) -> List[Path]:
+        """Download subtitles only (no video). Prefer manual, fall back to auto.
+
+        langs: list of language patterns, e.g. ["en", "zh-HK", "ja"]. Defaults to common set.
+        Returns list of written subtitle file paths.
+        """
+        langs = langs or ["en.*", "zh.*", "ja", "ko", ".*-orig"]
+        target = Path(out_dir) if out_dir else self.base_download_path / "Subtitles"
+        target.mkdir(parents=True, exist_ok=True)
+        ydl_opts: Dict[str, Any] = {
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+            "writesubtitles": True,
+            "writeautomaticsub": True,
+            "subtitleslangs": langs,
+            "subtitlesformat": "srt/vtt/best",
+            "outtmpl": str(target / "%(title)s [%(id)s].%(ext)s"),
+        }
+        if self.cookiefile and Path(self.cookiefile).exists():
+            ydl_opts["cookiefile"] = str(self.cookiefile)
+        self._apply_settings(ydl_opts)
+        with YoutubeDL(ydl_opts) as ydl:
+            ydl.download([url])
+        # Collect newly written subtitle files
+        files = [p for p in target.rglob("*") if p.suffix.lower() in (".srt", ".vtt", ".ass")]
+        files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return files[:20]
+
     def _apply_settings(self, ydl_opts: Dict[str, Any]) -> None:
         """Apply UserSettings (SponsorBlock, rate limit, aria2c, fragments, duplicates)."""
         s = self.settings
@@ -184,9 +235,13 @@ class YTDownloader:
             ydl_opts["postprocessors"] = [pp]
 
         if preset is not None and preset.id == "script":
+            # Prefer creator-uploaded subs, fall back to YouTube auto-generated.
+            # Avoid "all" (causes 429 on translated tracks). Prefer original + common langs.
             ydl_opts["writesubtitles"] = True
             ydl_opts["writeautomaticsub"] = True
-            ydl_opts["subtitleslangs"] = ["all"]
+            ydl_opts["subtitleslangs"] = ["en.*", "zh.*", "ja", "ko", ".*-orig"]
+            ydl_opts["subtitlesformat"] = "srt/vtt/best"
+            ydl_opts["skip_download"] = True  # script-only: don't download the video
 
         if not audio_only and quality == "best":
             ydl_opts["format"] = "bestvideo+bestaudio/best"
