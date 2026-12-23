@@ -17,10 +17,10 @@ import tempfile
 from typing import Optional
 
 # Default endpoints. Override with env vars.
-MSI_QWEN_URL = os.environ.get("YTV_MSI_ASR_URL", "http://192.168.1.100:8080")  # change to real MSI IP
-LOCAL_QWEN_URL = os.environ.get("YTV_LOCAL_ASR_URL", "http://127.0.0.1:8080")
-MINIMAX_STT_URL = os.environ.get("MINIMAX_STT_URL", "https://api.minimaxi.com/v1/speech_to_text")
-MINIMAX_API_KEY = os.environ.get("MINIMAX_API_KEY", "")
+MSI_QWEN_URL = os.environ.get("YTV_MSI_ASR_URL", os.environ.get("QWEN3_ASR_URL", "http://192.168.1.100:8080"))  # ESP32 uses 8080; set to MSI LAN IP
+LOCAL_QWEN_URL = os.environ.get("YTV_LOCAL_ASR_URL", os.environ.get("QWEN3_ASR_URL", "http://127.0.0.1:8080"))  # same as ESP32 start_qwen3_asr.cmd
+MINIMAX_STT_URL = os.environ.get("MINIMAX_STT_URL", "https://api.minimaxi.com/v1/speech_to_text")  # China endpoint, same as ESP32
+MINIMAX_API_KEY = os.environ.get("MINIMAX_API_KEY", "")  # loaded from .env in ESP32; set the same env var here
 
 
 def _post_openai_audio(url: str, wav_bytes: bytes, timeout: float = 8.0) -> str:
