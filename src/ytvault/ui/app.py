@@ -1069,7 +1069,9 @@ class YTVaultApp:
     def _on_queue_progress(self, message: str, percent: float):
         self.status_text.value = message
         self.queue_status.value = message
+        self._queue_percent = percent
         self._refresh_queue()
+        self.page.update()
 
     def _refresh_queue(self):
         try:
@@ -1079,7 +1081,14 @@ class YTVaultApp:
                 history = list(self.queue.history[-50:])
             current = self.queue.current
             if current:
-                self.queue_list.controls.append(ft.ListTile(leading=ft.Icon(ICONS.DOWNLOAD), title=ft.Text(f"下載中: {current}")))
+                pct = getattr(self, "_queue_percent", 0) or 0
+                self.queue_list.controls.append(
+                    ft.ListTile(
+                        leading=ft.Icon(ICONS.DOWNLOAD),
+                        title=ft.Text(f"下載中: {current}", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        subtitle=ft.ProgressBar(value=pct / 100.0 if pct else None, color="#4CAF50"),
+                    )
+                )
             for i, url in enumerate(pending):
                 self.queue_list.controls.append(
                     ft.ListTile(
@@ -1199,7 +1208,12 @@ class YTVaultApp:
     # ------------------------------------------------------- settings
     def _build_settings_view(self) -> ft.Column:
         s = self.settings
-        self.set_path = ft.TextField(label="下載資料夾", value=str(self.downloader.base_download_path), expand=True)
+        self.set_path = ft.TextField(
+            label="下載資料夾",
+            value=str(self.downloader.base_download_path),
+            expand=True,
+            on_change=self._on_path_changed,
+        )
         self.set_cookie = ft.TextField(label="Cookies 檔案路徑", value=s.cookiefile or "", expand=True)
         self.set_template = ft.TextField(label="輸出檔名模板", value=s.output_template, expand=True)
         self.set_sponsor = ft.TextField(label="SponsorBlock 移除", hint_text="例如 sponsor,intro,outro", value=s.sponsorblock)
@@ -1245,6 +1259,27 @@ class YTVaultApp:
             ft.Row([self.set_interests]),
             ft.Row([ELEVATED_BUTTON("儲存設定", icon=ICONS.SAVE if hasattr(ICONS, "SAVE") else None, on_click=self._on_save_settings), self.settings_status]),
         ], scroll=ft.ScrollMode.AUTO, expand=True)
+
+
+    def _on_path_changed(self, e):
+        """Auto-apply download path as the user types (debounced lightly by Flet)."""
+        raw = (e.control.value or "").strip()
+        if not raw:
+            return
+        new_base = Path(raw)
+        try:
+            new_base.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            return
+        self.settings.base_download_path = str(new_base)
+        # Persist via Config (user_settings setter writes into config.data)
+        self.config.user_settings = self.settings
+        self.config.base_download_path = new_base
+        self.config.save()
+        self.downloader.base_download_path = new_base
+        # Refresh library so it reflects the new root immediately
+        self._rebuild_library_view()
+        self.page.update()
 
     def _on_save_settings(self, e):
         s = self.settings
