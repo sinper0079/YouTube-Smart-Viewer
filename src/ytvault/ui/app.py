@@ -112,6 +112,7 @@ class YTVaultApp:
             pass
 
         self.info_text = ft.Text("請輸入連結後按「取得資訊」", selectable=True)
+        self.sub_status = ft.Text("", size=12, color=COLORS.GREY, selectable=True)
         self.category_dropdown = ft.Dropdown(
             label="分類 / 資料夾",
             options=[],
@@ -220,6 +221,12 @@ class YTVaultApp:
                     ft.IconButton(ICONS.ADD, tooltip="新增分類", on_click=self._add_category_dialog),
                 ]),
                 ft.Row([self.quality_dropdown, self.audio_only_switch, self.playlist_switch], wrap=True),
+                ft.Row([
+                    ELEVATED_BUTTON("查看字幕語言", icon=ICONS.SUBTITLES if hasattr(ICONS, "SUBTITLES") else ICONS.TEXT_FIELDS,
+                                    on_click=self._on_list_subs),
+                    ELEVATED_BUTTON("下載字幕", icon=ICONS.DOWNLOAD, on_click=self._on_download_subs),
+                ], wrap=True),
+                self.sub_status,
                 self.progress_bar,
                 self.status_text,
                 ft.Row([
@@ -715,6 +722,60 @@ class YTVaultApp:
             except Exception as ex:
                 self.info_text.value = f"錯誤: {ex}"
                 self.status_text.value = "取得資訊失敗"
+            self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _on_list_subs(self, e=None):
+        url = (self.url_field.value or "").strip()
+        if not url:
+            self.sub_status.value = "請先輸入 URL"
+            self.page.update()
+            return
+        self.sub_status.value = "正在查詢可用字幕..."
+        self.page.update()
+
+        def task():
+            try:
+                data = self.downloader.list_subtitles(url)
+                manual = list((data.get("manual") or {}).keys())
+                auto = list((data.get("auto") or {}).keys())
+                # Prefer showing original / common langs, truncate long auto list
+                auto_show = [a for a in auto if "orig" in a.lower() or a.split("-")[0] in ("en", "zh", "ja", "ko")][:12]
+                lines = []
+                if manual:
+                    lines.append("人手字幕: " + ", ".join(manual[:15]))
+                if auto_show:
+                    lines.append("自動字幕: " + ", ".join(auto_show))
+                if not lines:
+                    lines.append("此影片冇可用字幕（之後可用 Whisper 產生）")
+                self.sub_status.value = "\n".join(lines)
+            except Exception as ex:
+                self.sub_status.value = f"查詢字幕失敗: {ex}"
+            self.page.update()
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _on_download_subs(self, e=None):
+        url = (self.url_field.value or "").strip()
+        if not url:
+            self.sub_status.value = "請先輸入 URL"
+            self.page.update()
+            return
+        self.sub_status.value = "正在下載字幕..."
+        self.page.update()
+
+        def task():
+            try:
+                files = self.downloader.download_subtitles(url)
+                if files:
+                    names = ", ".join(p.name for p in files[:5])
+                    self.sub_status.value = f"已下載 {len(files)} 個字幕檔: {names}"
+                    _show_snack(self.page, "字幕已下載到 Subtitles 資料夾")
+                else:
+                    self.sub_status.value = "冇下載到字幕（可能影片冇字幕）"
+            except Exception as ex:
+                self.sub_status.value = f"下載字幕失敗: {ex}"
             self.page.update()
 
         threading.Thread(target=task, daemon=True).start()
