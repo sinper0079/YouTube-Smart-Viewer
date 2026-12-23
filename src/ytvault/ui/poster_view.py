@@ -362,9 +362,34 @@ class PosterBrowser:
             right=4,
             top=4,
         )
+        thumb_img = _image(item.thumbnail, POSTER_W, POSTER_H)
+        # Higher-res variant for hover preview (same size, different frame)
+        hover_src = None
+        if item.thumbnail and "i.ytimg.com" in (item.thumbnail or ""):
+            # Prefer maxres / sd which often show a different moment
+            vid = None
+            for part in item.thumbnail.split("/"):
+                if len(part) == 11 and part.isalnum():
+                    vid = part
+                    break
+            if vid:
+                hover_src = f"https://i.ytimg.com/vi/{vid}/sddefault.jpg"
+
+        def on_hover(e):
+            if not hover_src:
+                return
+            if e.data == "true":
+                thumb_img.src = hover_src
+            else:
+                thumb_img.src = item.thumbnail
+            try:
+                thumb_img.update()
+            except Exception:
+                pass
+
         thumb = ft.Stack(
             [
-                ft.Container(content=_image(item.thumbnail, POSTER_W, POSTER_H), border_radius=6,
+                ft.Container(content=thumb_img, border_radius=6,
                              clip_behavior=ft.ClipBehavior.ANTI_ALIAS),
                 badge,
             ],
@@ -376,8 +401,9 @@ class PosterBrowser:
             bgcolor=CARD_BG,
             border_radius=6,
             padding=0,
-            tooltip=f"{item.title}\n{item.url}\n撳一下：播放",
+            tooltip=f"{item.title}\n{item.url}\n撳一下：播放 · 滑鼠移上：預覽",
             on_click=lambda e, it=item: self.on_stream(it),
+            on_hover=on_hover,
             ink=True,
             content=ft.Column(
                 [

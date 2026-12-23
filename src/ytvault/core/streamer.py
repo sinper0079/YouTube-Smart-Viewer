@@ -1,14 +1,15 @@
-"""
-Streaming service: obtain direct stream URLs for in-app playback.
-"""
-
 import logging
+import time
 from typing import Optional, Dict, Any
 from yt_dlp import YoutubeDL
 
 from .models import VideoInfo
 
 logger = logging.getLogger(__name__)
+
+# Short-lived cache so the same video doesn't re-extract on every play
+_playback_cache: Dict[str, tuple] = {}
+_CACHE_TTL = 180  # seconds
 
 
 class YTStreamer:
@@ -52,27 +53,23 @@ class YTStreamer:
         Resolve playable streams for the in-app player.
 
         Returns {"video": url, "audio": url or None, "title": str, "headers": dict}.
-        "audio" is set when the video stream has no audio track (YouTube now serves
-        separate video and audio streams, so the old progressive "bv*+ba/b" format is
-        often unavailable). Raises RuntimeError with a readable message on failure.
+        Prefers a single fast client first; only retries others on failure.
+        Results are cached for a short time.
         """
-        # Prefer the requested height. For 1080p+ most videos only have separate
-        # DASH streams (no progressive), so try height-limited bv*+ba first.
+        cache_key = f"{url}|{max_height}"
+        now = time.time()
+        cached = _playback_cache.get(cache_key)
+        if cached and now - cached[0] < _CACHE_TTL:
+            return cached[1]
+
         height_fmt = f"bv*[height<=?{max_height}]+ba/b"
         progressive_fmt = (
             f"best[acodec!=none][vcodec!=none][height<=?{max_height}]/"
             f"best[height<=?{max_height}]/best"
         )
-        format_tries = [
-            height_fmt,          # separate video+audio at requested height
-            progressive_fmt,     # progressive fallback
-            "bv*+ba/b",          # any best
-        ]
-        # Some videos return a false "DRM protected" or "format not available"
-        # depending on the player client. Try several client sets.
+        # Try the fastest client first; only fall back if it fails
         client_sets = [
             ["mweb"],
-            ["web"],
             ["ios"],
             ["android"],
             None,
@@ -80,17 +77,16 @@ class YTStreamer:
         last_err = None
         info = None
         for clients in client_sets:
-            for try_fmt in format_tries:
+            for try_fmt in (height_fmt, progressive_fmt):
                 opts = {
                     "quiet": True,
                     "no_warnings": True,
                     "skip_download": True,
                     "format": try_fmt,
-                    "socket_timeout": 20,
-                    "retries": 3,
-                    "fragment_retries": 3,
-                    "format_sort": [f"res:{max_height}", "proto:https", "vcodec:h264", "acodec:aac", "fps"],
-                    # Explicitly enable deno if present (yt-dlp only auto-detects sometimes)
+                    "socket_timeout": 12,
+                    "retries": 2,
+                    "fragment_retries": 2,
+                    "format_sort": [f"res:{max_height}", "proto:https", "vcodec:h264", "acodec:aac"],
                     "js_runtimes": {"deno": {}},
                 }
                 if clients:
@@ -103,7 +99,6 @@ class YTStreamer:
                 except Exception as e:
                     msg = str(e).replace("ERROR: ", "").strip() or e.__class__.__name__
                     last_err = msg
-                    # Retry on DRM, format-not-available, or unavailable
                     if not any(k in msg.lower() for k in ("drm", "unavailable", "format", "private")):
                         raise RuntimeError(msg)
             if info:
@@ -113,8 +108,6 @@ class YTStreamer:
             if last_err and ("format" in last_err.lower() or "drm" in last_err.lower()):
                 hint = "（提示：安裝 deno 可以解決大部分格式問題，見 https://deno.land）"
             raise RuntimeError((last_err or "無法取得影片資訊") + hint)
-        if not info:
-            raise RuntimeError("無法取得影片資訊")
         if info.get("_type") == "playlist":
             entries = [e for e in (info.get("entries") or []) if e]
             if not entries:
@@ -123,6 +116,7 @@ class YTStreamer:
 
         title = info.get("title") or url
         requested = info.get("requested_formats")
+        result = None
         if requested:
             video = next((f for f in requested if f.get("vcodec") not in (None, "none")), None)
             audio = next((f for f in requested if f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none")), None)
@@ -131,16 +125,20 @@ class YTStreamer:
             if not video.get("url"):
                 raise RuntimeError("找不到可播放的串流")
             audio_url = audio.get("url") if audio and audio is not video else None
-            return {
+            result = {
                 "video": video["url"],
                 "audio": audio_url,
                 "title": title,
                 "headers": dict(video.get("http_headers") or {}),
             }
-        if info.get("url"):
-            return {"video": info["url"], "audio": None, "title": title, "headers": dict(info.get("http_headers") or {})}
-        # Last resort: any format with a URL that has video.
-        for f in info.get("formats") or []:
-            if f.get("url") and f.get("vcodec") not in (None, "none"):
-                return {"video": f["url"], "audio": None, "title": title, "headers": dict(f.get("http_headers") or {})}
-        raise RuntimeError("找不到可播放的串流")
+        elif info.get("url"):
+            result = {"video": info["url"], "audio": None, "title": title, "headers": dict(info.get("http_headers") or {})}
+        else:
+            for f in info.get("formats") or []:
+                if f.get("url") and f.get("vcodec") not in (None, "none"):
+                    result = {"video": f["url"], "audio": None, "title": title, "headers": dict(f.get("http_headers") or {})}
+                    break
+        if not result:
+            raise RuntimeError("找不到可播放的串流")
+        _playback_cache[cache_key] = (time.time(), result)
+        return result
