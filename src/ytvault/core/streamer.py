@@ -68,16 +68,18 @@ class YTStreamer:
         )
         # Some videos return a false "DRM protected" or "format not available"
         # depending on the player client. Try several client sets and looser formats.
+        # Without a JS runtime (deno/node) many clients fail. Try a wide set.
         client_sets = [
-            ["web"],                    # web rarely falsely reports DRM
-            ["android", "web"],
-            ["tv", "web"],
-            None,                       # yt-dlp default
+            ["mweb"],                   # mobile web often works without JS
+            ["web"],
+            ["ios"],
+            ["android"],
+            None,
         ]
         format_tries = [
+            "best",                     # most lenient first
             fmt,
-            "best[height<=720]/best",   # very lenient fallback
-            "best",
+            "bestvideo*+bestaudio/best",
         ]
         last_err = None
         info = None
@@ -109,7 +111,10 @@ class YTStreamer:
             if info:
                 break
         if not info:
-            raise RuntimeError(last_err or "無法取得影片資訊")
+            hint = ""
+            if last_err and ("format" in last_err.lower() or "drm" in last_err.lower()):
+                hint = "（提示：安裝 deno 可以解決大部分格式問題，見 https://deno.land）"
+            raise RuntimeError((last_err or "無法取得影片資訊") + hint)
         if not info:
             raise RuntimeError("無法取得影片資訊")
         if info.get("_type") == "playlist":
