@@ -62,8 +62,9 @@ class YTStreamer:
         if cached and now - cached[0] < _CACHE_TTL:
             return cached[1]
 
-        height_fmt = f"bv*[height<=?{max_height}]+ba/b"
+        height_fmt = f"bv*[height<=?{max_height}][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=?{max_height}]+ba/b"
         progressive_fmt = (
+            f"best[acodec!=none][vcodec^=avc1][height<=?{max_height}]/"
             f"best[acodec!=none][vcodec!=none][height<=?{max_height}]/"
             f"best[height<=?{max_height}]/best"
         )

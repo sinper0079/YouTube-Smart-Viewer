@@ -47,27 +47,28 @@ COLORS = ft.Colors if hasattr(ft, "Colors") else ft.colors
 
 
 def _open_dialog(page: ft.Page, dlg) -> None:
-    """Open a dialog in a Flet-version-compatible way."""
+    """Open a dialog. Prefer the classic page.dialog path (most reliable)."""
     dlg.open = True
+    page.dialog = dlg
+    try:
+        page.update()
+    except Exception:
+        pass
+    # Newer Flet also accepts show_dialog / open; try after the classic path
     if hasattr(page, "show_dialog"):
         try:
             page.show_dialog(dlg)
-            return
         except Exception:
             pass
-    if hasattr(page, "open"):
-        try:
-            page.open(dlg)
-            return
-        except Exception:
-            pass
-    page.dialog = dlg
-    page.update()
 
 
 def _close_dialog(page: ft.Page, dlg) -> None:
-    """Close a dialog in a Flet-version-compatible way."""
+    """Close a dialog."""
     dlg.open = False
+    try:
+        page.update()
+    except Exception:
+        pass
     if hasattr(page, "pop_dialog"):
         try:
             page.pop_dialog()
@@ -78,7 +79,6 @@ def _close_dialog(page: ft.Page, dlg) -> None:
             page.close(dlg)
         except Exception:
             pass
-    page.update()
 
 
 def _show_snack(page: ft.Page, message: str) -> None:
@@ -1425,7 +1425,6 @@ class YTVaultApp:
         ]
         def pick(fmt_id, is_audio):
             def _do(e):
-                # Close first, then run the download
                 dlg.open = False
                 _close_dialog(self.page, dlg)
                 preset = get_format(fmt_id)
@@ -1433,6 +1432,7 @@ class YTVaultApp:
                     self.quality_dropdown.value = fmt_id
                 if hasattr(self, "audio_only_switch"):
                     self.audio_only_switch.value = is_audio
+                # Run after the dialog is gone so it does not get dismissed
                 callback(preset, is_audio)
             return _do
 
@@ -1451,7 +1451,10 @@ class YTVaultApp:
             content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=340),
             actions=[ft.TextButton("取消", on_click=lambda e: _close_dialog(self.page, dlg))],
         )
-        _open_dialog(self.page, dlg)
+        # Use classic dialog path so it stays open until a choice is made
+        dlg.open = True
+        self.page.dialog = dlg
+        self.page.update()
 
     def _on_download(self, e):
         url = (self.url_field.value or "").strip()
