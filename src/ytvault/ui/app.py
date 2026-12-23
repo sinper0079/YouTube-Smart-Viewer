@@ -647,35 +647,105 @@ class YTVaultApp:
                     # Separate audio stream: mpv plays it alongside the video via audio-file.
                     kwargs["configuration"] = VideoConfiguration(mpv_properties={"audio-file": pb["audio"]})
                 media = VideoMedia(pb["video"], http_headers=pb.get("headers") or None)
-                # Load a subtitle track (prefer zh-HK / zh / en).
-                # Pick VTT/SRT (not json3), save it locally, and fall back to English
-                # if the Chinese track cannot be downloaded (e.g. HTTP 429).
-                sub_track = None
+                # Load available subtitles and pick a default (prefer zh-HK / zh / en).
+                # Subtitles are downloaded to local VTT/SRT to avoid 429 and bad formats.
+                available_langs = []  # list of (lang, label)
+                subs = {}
                 try:
                     from flet_video.types import VideoSubtitleTrack
-                    subs = self.downloader.list_subtitles(url)
+                    subs = self.downloader.list_subtitles(url) or {}
+                    manual = subs.get("manual") or {}
+                    auto = subs.get("auto") or {}
+                    prefer = list(_PLAYBACK_SUB_LANGS)
+                    seen = set()
+                    def collect(bucket, prefix=""):
+                        for lang in prefer + list(bucket.keys()):
+                            if lang in seen or lang not in bucket or not bucket[lang]:
+                                continue
+                            label = f"{prefix}{lang}" if prefix else lang
+                            available_langs.append((lang, label))
+                            seen.add(lang)
+                    collect(manual)
+                    collect(auto, "自動: ")
+                except Exception:
+                    logger.warning("list subtitles failed", exc_info=True)
+                    available_langs = []
+
+                current_sub_path = None
+                current_sub_lang = None
+                try:
                     fetched = _fetch_playback_subtitle(subs, url)
                     if fetched:
-                        sub_path, sub_lang = fetched
-                        sub_track = VideoSubtitleTrack(src=str(sub_path), title=sub_lang, language=sub_lang)
-                    else:
-                        logger.warning("no playable subtitle for %s", url)
+                        current_sub_path, current_sub_lang = fetched
+                        sub_track = VideoSubtitleTrack(src=str(current_sub_path), title=current_sub_lang, language=current_sub_lang)
+                        kwargs["subtitle_track"] = sub_track
                 except Exception:
-                    logger.warning("playback subtitle failed for %s", url, exc_info=True)
-                    sub_track = None
-                if sub_track:
-                    # Correct API: subtitle_track (not configuration.tracks)
-                    kwargs["subtitle_track"] = sub_track
+                    logger.warning("default subtitle load failed", exc_info=True)
+
                 video = Video(playlist=[media], expand=True, autoplay=True, **kwargs)
                 state["video"] = video
                 body.content = video
-                # Wire subtitle button to show a note (native track is already attached if available)
-                def _toggle_sub(_e=None):
-                    if sub_track:
-                        _show_snack(self.page, f"字幕已載入: {sub_track.title}")
-                    else:
+
+                def _rebuild_with_sub(path_or_none, lang=None):
+                    nonlocal video
+                    new_kwargs = {}
+                    if pb.get("audio"):
+                        from flet_video.types import VideoConfiguration
+                        new_kwargs["configuration"] = VideoConfiguration(mpv_properties={"audio-file": pb["audio"]})
+                    if path_or_none:
+                        from flet_video.types import VideoSubtitleTrack
+                        track = VideoSubtitleTrack(src=str(path_or_none), title=lang or "sub", language=lang or "und")
+                        new_kwargs["subtitle_track"] = track
+                    new_video = Video(playlist=[media], expand=True, autoplay=True, **new_kwargs)
+                    state["video"] = new_video
+                    body.content = new_video
+                    self.page.update()
+
+                def _open_sub_menu(_e=None):
+                    if not available_langs:
                         _show_snack(self.page, "呢條片冇可用字幕")
-                sub_btn.on_click = _toggle_sub
+                        return
+                    def pick(lang):
+                        def _do(e):
+                            self.page.close(menu)
+                            if lang is None:
+                                _rebuild_with_sub(None)
+                                sub_btn.text = "字幕 (關)"
+                                _show_snack(self.page, "已關閉字幕")
+                            else:
+                                # Fetch the chosen language (reuse candidate logic by temporarily prioritizing it)
+                                try:
+                                    # Force preferred language by building a temporary subs dict
+                                    forced = {"manual": {lang: (subs.get("manual") or {}).get(lang, [])},
+                                              "auto": {lang: (subs.get("auto") or {}).get(lang, [])}}
+                                    fetched = _fetch_playback_subtitle(forced, url + "|" + lang)
+                                    if fetched:
+                                        path, got_lang = fetched
+                                        _rebuild_with_sub(path, got_lang)
+                                        sub_btn.text = f"字幕 ({got_lang})"
+                                        _show_snack(self.page, f"字幕: {got_lang}")
+                                    else:
+                                        _show_snack(self.page, f"無法載入 {lang} 字幕")
+                                except Exception as ex:
+                                    _show_snack(self.page, f"字幕載入失敗: {ex}")
+                            self.page.update()
+                        return _do
+                    items = [ft.TextButton("關閉字幕", on_click=pick(None))]
+                    for lang, label in available_langs:
+                        items.append(ft.TextButton(label, on_click=pick(lang)))
+                    menu = ft.AlertDialog(
+                        title=ft.Text("選擇字幕"),
+                        content=ft.Column(items, tight=True, scroll=ft.ScrollMode.AUTO, height=300),
+                    )
+                    self.page.open(menu)
+
+                sub_btn.on_click = _open_sub_menu
+                if current_sub_lang:
+                    sub_btn.text = f"字幕 ({current_sub_lang})"
+                elif available_langs:
+                    sub_btn.text = "字幕"
+                else:
+                    sub_btn.text = "字幕 (無)"
                 if pb.get("title"):
                     title_text.value = pb["title"]
                 self.status_text.value = "播放中"
