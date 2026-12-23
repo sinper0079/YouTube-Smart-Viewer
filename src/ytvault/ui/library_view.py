@@ -65,8 +65,8 @@ def _list_item(p: Path, on_play, on_delete, size: str) -> ft.Control:
 
 
 def _grid_item(p: Path, on_play, on_delete, size: str) -> ft.Control:
-    # Height scales with size; width comes from expand so the row fills the screen.
-    h = {"small": 110, "medium": 160, "large": 200}.get(size, 160)
+    # Cell width is the thumbnail. Text wraps under it and does not widen the cell.
+    h = {"small": 140, "medium": 200, "large": 280}.get(size, 200)
     thumb = _thumbnail_url(p)
     if thumb:
         img_kw = {"src": thumb, "expand": True, "height": h}
@@ -90,17 +90,20 @@ def _grid_item(p: Path, on_play, on_delete, size: str) -> ft.Control:
                         ),
                     ],
                     height=h,
+                    expand=True,
                 ),
-                ft.Text(p.name, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, size=12),
+                ft.Text(p.name, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, size=12, no_wrap=False),
                 ft.Row(
                     [
-                        ft.Text(f"{_size_mb(p):.1f} MB", size=11, expand=True),
+                        ft.Text(f"{_size_mb(p):.1f} MB", size=11),
                         ft.IconButton(ICONS.DELETE, icon_size=16, on_click=lambda e, path=p: on_delete(path)),
                     ],
                     spacing=0,
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
             ],
             spacing=4,
+            tight=True,
         ),
         padding=4,
     )
