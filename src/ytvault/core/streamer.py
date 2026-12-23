@@ -67,29 +67,42 @@ class YTStreamer:
             f"bestvideo[height<=?{max_height}]+bestaudio/"
             "bestvideo+bestaudio/best"
         )
-        opts = {
-            "quiet": True,
-            "no_warnings": True,
-            "skip_download": True,
-            "format": fmt,
-            "socket_timeout": 20,
-            "retries": 5,
-            "fragment_retries": 5,
-            # Prefer formats that start quickly and stay compatible with the player.
-            "format_sort": ["res:720", "proto:https", "vcodec:h264", "acodec:aac", "fps"],
-            # Mild YouTube client preference to reduce 403 / aggressive throttling.
-            # android/tv clients are generally more stable for direct URLs.
-            "extractor_args": {
-                "youtube": {
-                    "player_client": ["android", "tv", "web"],
-                }
-            },
-        }
-        try:
-            with YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=False)
-        except Exception as e:
-            raise RuntimeError(str(e).replace("ERROR: ", "").strip() or e.__class__.__name__)
+        # Some videos return a false "DRM protected" when forced to android/tv clients.
+        # Try a sequence of client sets; fall back on DRM / unavailable errors.
+        client_sets = [
+            ["android", "tv", "web"],   # preferred for direct URLs
+            ["web", "android"],         # web often bypasses false DRM
+            ["tv", "web"],
+            None,                       # yt-dlp default clients
+        ]
+        last_err = None
+        info = None
+        for clients in client_sets:
+            opts = {
+                "quiet": True,
+                "no_warnings": True,
+                "skip_download": True,
+                "format": fmt,
+                "socket_timeout": 20,
+                "retries": 5,
+                "fragment_retries": 5,
+                "format_sort": ["res:720", "proto:https", "vcodec:h264", "acodec:aac", "fps"],
+            }
+            if clients:
+                opts["extractor_args"] = {"youtube": {"player_client": clients}}
+            try:
+                with YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(url, download=False)
+                if info:
+                    break
+            except Exception as e:
+                msg = str(e).replace("ERROR: ", "").strip() or e.__class__.__name__
+                last_err = msg
+                # Only retry on DRM / unavailable style errors; raise others immediately
+                if "DRM" not in msg and "unavailable" not in msg.lower() and "private" not in msg.lower():
+                    raise RuntimeError(msg)
+        if not info:
+            raise RuntimeError(last_err or "無法取得影片資訊")
         if not info:
             raise RuntimeError("無法取得影片資訊")
         if info.get("_type") == "playlist":
