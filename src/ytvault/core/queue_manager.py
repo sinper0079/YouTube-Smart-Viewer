@@ -94,21 +94,44 @@ class DownloadQueue:
                         break
                     url = self.queue.pop(0)
                     self.current = url
+                # Fetch metadata early so history and progress can show title/duration
+                meta = {}
+                try:
+                    info = self.downloader.get_video_info(url)
+                    if info:
+                        meta = {
+                            "title": getattr(info, "title", None) or url,
+                            "duration": getattr(info, "duration", None),
+                            "uploader": getattr(info, "uploader", None),
+                        }
+                except Exception:
+                    meta = {"title": url}
+                title_short = (meta.get("title") or url)[:60]
                 if self.on_progress:
-                    self.on_progress(f"正在下載: {url[:50]}...", 0)
+                    self.on_progress(f"正在下載: {title_short}", 0)
                 try:
                     self.downloader.download(url, category=category, quality=quality,
                                              audio_only=audio_only, is_playlist=is_playlist,
                                              format_id=format_id)
                     with self._lock:
-                        self.history.append({"url": url, "status": "success", "error": None})
+                        self.history.append({
+                            "url": url,
+                            "status": "success",
+                            "error": None,
+                            **meta,
+                        })
                     self._save_history()
                     if self.on_progress:
-                        self.on_progress(f"完成: {url[:40]}", 100)
+                        self.on_progress(f"完成: {title_short}", 100)
                 except Exception as e:
                     logger.error(f"Queue item failed: {e}")
                     with self._lock:
-                        self.history.append({"url": url, "status": "failed", "error": str(e)})
+                        self.history.append({
+                            "url": url,
+                            "status": "failed",
+                            "error": str(e),
+                            **meta,
+                        })
                     self._save_history()
                     if self.on_progress:
                         self.on_progress(f"失敗: {e}", 0)

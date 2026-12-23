@@ -1142,13 +1142,35 @@ class YTVaultApp:
                     )
                 )
             self.history_list.controls.clear()
+            def _fmt_duration(sec):
+                if not sec:
+                    return ""
+                try:
+                    sec = int(sec)
+                    m, s = divmod(sec, 60)
+                    h, m = divmod(m, 60)
+                    if h:
+                        return f"{h}:{m:02d}:{s:02d}"
+                    return f"{m}:{s:02d}"
+                except Exception:
+                    return ""
+
             for h in reversed(history):
                 ok = h.get("status") == "success"
+                title = h.get("title") or h.get("url") or ""
+                dur = _fmt_duration(h.get("duration"))
+                status_txt = "成功" if ok else f"失敗: {h.get('error') or ''}"
+                sub_parts = [status_txt]
+                if dur:
+                    sub_parts.append(dur)
+                if h.get("uploader"):
+                    sub_parts.append(h["uploader"])
                 self.history_list.controls.append(
                     ft.ListTile(
                         leading=ft.Icon(ICONS.CHECK_CIRCLE if ok else ICONS.ERROR, color=COLORS.GREEN if ok else COLORS.RED),
-                        title=ft.Text(h.get("url", ""), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                        subtitle=ft.Text("成功" if ok else f"失敗: {h.get('error') or ''}"),
+                        title=ft.Text(title, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        subtitle=ft.Text(" · ".join(sub_parts), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                        tooltip=h.get("url") or title,
                     )
                 )
             self.page.update()
