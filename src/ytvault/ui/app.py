@@ -554,13 +554,101 @@ class YTVaultApp:
         threading.Thread(target=task, daemon=True).start()
 
     # ------------------------------------------------------- playback
+    def _find_local_video(self, url: str) -> Optional[Path]:
+        """Return a downloaded video file for this URL if one exists."""
+        try:
+            import re
+            m = re.search(r"(?:v=|youtu\.be/|/video/)([A-Za-z0-9_-]{6,})", url)
+            if not m:
+                return None
+            vid = m.group(1)
+            base = Path(self.downloader.base_download_path) if self.downloader else None
+            if not base or not base.exists():
+                return None
+            for p in base.rglob(f"*[{vid}]*"):
+                if p.is_file() and p.suffix.lower() in (".mp4", ".mkv", ".webm", ".m4v", ".mov"):
+                    return p
+        except Exception:
+            logger.debug("local video lookup failed", exc_info=True)
+        return None
+
+    def _play_local_in_player(self, path: Path, title: str = ""):
+        """Play a downloaded file inside the same player dialog used for streaming."""
+        body = ft.Container(
+            width=860,
+            height=484,
+            bgcolor="black",
+            alignment=ft.Alignment.CENTER,
+            content=ft.Column(
+                [ft.ProgressRing(), ft.Text("正在載入本地檔案...", color="white")],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                alignment=ft.MainAxisAlignment.CENTER,
+            ),
+        )
+        title_text = ft.Text(title or path.stem, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
+        state = {"video": None}
+
+        def close(_e=None):
+            video = state.get("video")
+            if video is not None and hasattr(video, "pause"):
+                try:
+                    result = video.pause()
+                    if hasattr(result, "__await__"):
+                        import asyncio
+                        try:
+                            asyncio.get_event_loop().create_task(result)
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+            _close_dialog(self.page, dlg)
+            self.page.on_keyboard_event = None
+
+        dlg = ft.AlertDialog(
+            modal=False,
+            title=title_text,
+            content=body,
+            actions=[
+                ft.Text("本地檔案", size=12, color=COLORS.GREEN),
+                ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
+            ],
+            on_dismiss=close,
+        )
+        def _on_key(e):
+            if e.key == "Escape":
+                close()
+        self.page.on_keyboard_event = _on_key
+        _open_dialog(self.page, dlg)
+        self.page.update()
+
+        try:
+            from flet_video import Video, VideoMedia
+            media = VideoMedia(str(path))
+            video = Video(playlist=[media], expand=True, autoplay=True)
+            state["video"] = video
+            body.content = video
+            self.status_text.value = f"播放本地: {path.name}"
+        except Exception as ex:
+            body.content = ft.Text(f"無法播放本地檔案: {ex}", color="white")
+            self.status_text.value = f"本地播放失敗: {ex}"
+        self.page.update()
+
     def play_url(self, url: str, title: str = ""):
-        """Open the player immediately and start playback in the background."""
+        """Open the player immediately and start playback in the background.
+        If the video is already downloaded, play the local file instead of streaming.
+        """
         url = (url or "").strip()
         if not url:
             self.status_text.value = "請輸入 URL"
             self.page.update()
             return
+
+        local_path = self._find_local_video(url)
+        if local_path:
+            self.status_text.value = f"播放本地檔案: {local_path.name}"
+            self._play_local_in_player(local_path, title or local_path.stem)
+            return
+
         body = ft.Container(
             width=860,
             height=484,
@@ -590,6 +678,7 @@ class YTVaultApp:
                 except Exception:
                     pass
             _close_dialog(self.page, dlg)
+            self.page.on_keyboard_event = None
 
         def download_this(_e=None):
             close()
@@ -612,7 +701,13 @@ class YTVaultApp:
                 ft.TextButton("加入佇列", icon=ICONS.QUEUE if hasattr(ICONS, "QUEUE") else ICONS.ADD, on_click=queue_this),
                 ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
             ],
+            on_dismiss=close,
         )
+        # ESC closes the player and returns to the previous view
+        def _on_key(e):
+            if e.key == "Escape":
+                close()
+        self.page.on_keyboard_event = _on_key
         _open_dialog(self.page, dlg)
         self.page.update()
 
