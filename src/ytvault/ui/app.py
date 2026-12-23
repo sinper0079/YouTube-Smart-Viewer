@@ -1157,28 +1157,102 @@ class YTVaultApp:
         threading.Thread(target=task, daemon=True).start()
 
     def _on_download_subs(self, e=None):
+        """Download subtitles only, with language selection and preview."""
         url = (self.url_field.value or "").strip()
         if not url:
             self.sub_status.value = "請先輸入 URL"
             self.page.update()
             return
-        self.sub_status.value = "正在下載字幕..."
+        self.sub_status.value = "正在查詢可用字幕..."
         self.page.update()
 
         def task():
             try:
-                files = self.downloader.download_subtitles(url)
-                if files:
-                    names = ", ".join(p.name for p in files[:5])
-                    self.sub_status.value = f"已下載 {len(files)} 個字幕檔: {names}"
-                    _show_snack(self.page, "字幕已下載到 Subtitles 資料夾")
-                else:
-                    self.sub_status.value = "冇下載到字幕（可能影片冇字幕）"
+                data = self.downloader.list_subtitles(url)
+                manual = data.get("manual") or {}
+                auto = data.get("auto") or {}
+                langs = []
+                for lang in list(manual.keys()) + list(auto.keys()):
+                    if lang not in [l[0] for l in langs]:
+                        label = lang
+                        if lang in auto and lang not in manual:
+                            label = f"{lang} (自動)"
+                        langs.append((lang, label))
+                if not langs:
+                    self.sub_status.value = "此影片冇可用字幕"
+                    self.page.update()
+                    return
+                # Show picker on UI thread
+                def show_picker():
+                    selected = {"langs": set()}
+                    checks = []
+                    for lang, label in langs[:30]:
+                        cb = ft.Checkbox(label=label, value=(lang in ("zh-HK", "zh-Hant", "en")))
+                        checks.append((lang, cb))
+                    def do_download(e):
+                        chosen = [lang for lang, cb in checks if cb.value]
+                        if not chosen:
+                            _show_snack(self.page, "請至少選一種語言")
+                            return
+                        self.page.close(picker)
+                        self.sub_status.value = f"正在下載字幕: {', '.join(chosen)}"
+                        self.page.update()
+                        def dl():
+                            try:
+                                files = self.downloader.download_subtitles(url, langs=chosen)
+                                if files:
+                                    self.sub_status.value = f"已下載 {len(files)} 個字幕"
+                                    self._preview_subtitle(files[0])
+                                else:
+                                    self.sub_status.value = "冇下載到字幕"
+                            except Exception as ex:
+                                self.sub_status.value = f"下載失敗: {ex}"
+                            self.page.update()
+                        threading.Thread(target=dl, daemon=True).start()
+                    picker = ft.AlertDialog(
+                        title=ft.Text("選擇要下載的字幕語言"),
+                        content=ft.Column(
+                            [ft.Text("可選多個", size=12)] + [cb for _, cb in checks],
+                            tight=True, scroll=ft.ScrollMode.AUTO, height=320,
+                        ),
+                        actions=[
+                            ft.TextButton("取消", on_click=lambda e: self.page.close(picker)),
+                            ft.TextButton("下載", on_click=do_download),
+                        ],
+                    )
+                    self.page.open(picker)
+                    self.page.update()
+                # Schedule on UI
+                self.page.run_thread(show_picker) if hasattr(self.page, "run_thread") else show_picker()
             except Exception as ex:
-                self.sub_status.value = f"下載字幕失敗: {ex}"
-            self.page.update()
+                self.sub_status.value = f"查詢字幕失敗: {ex}"
+                self.page.update()
 
         threading.Thread(target=task, daemon=True).start()
+
+    def _preview_subtitle(self, path: Path):
+        """Show a preview window with the downloaded subtitle text."""
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            # Keep first ~400 lines so the dialog stays responsive
+            lines = text.splitlines()
+            preview = "\n".join(lines[:400])
+            if len(lines) > 400:
+                preview += f"\n\n... （共 {len(lines)} 行，只顯示前 400 行）"
+        except Exception as ex:
+            preview = f"無法讀取字幕: {ex}"
+        dlg = ft.AlertDialog(
+            title=ft.Text(f"字幕預覽 — {path.name}", size=14),
+            content=ft.Container(
+                content=ft.Text(preview, selectable=True, size=12, font_family="monospace"),
+                width=620,
+                height=420,
+                padding=10,
+            ),
+            actions=[ft.TextButton("關閉", on_click=lambda e: self.page.close(dlg))],
+        )
+        self.page.open(dlg)
+        self.page.update()
 
     def _open_translate_menu(self, e=None):
         """Show language picker prioritizing Cantonese and English."""
@@ -1251,6 +1325,7 @@ class YTVaultApp:
             ("240", "240p", False),
             ("mp3", "純音軌 (MP3)", True),
             ("flac", "純音軌 (FLAC 無損)", True),
+            ("script", "只下載字幕", False),
         ]
         def pick(fmt_id, is_audio):
             def _do(e):
@@ -1286,6 +1361,9 @@ class YTVaultApp:
         if not url:
             return
         def proceed(preset, audio_only):
+            if preset.id == "script":
+                self._on_download_subs()
+                return
             category = self._suggest_category_for_url(url)
             if category not in [o.key for o in self.category_dropdown.options]:
                 self.organizer.add_category(category)
@@ -1470,6 +1548,9 @@ class YTVaultApp:
             return
 
         def proceed(preset, audio_only):
+            if preset.id == "script":
+                self._on_download_subs()
+                return
             meta = {"quality": preset.id, "quality_label": preset.label, "audio_only": audio_only}
             self.queue.add(url, meta)
             self._remember_url(url)
