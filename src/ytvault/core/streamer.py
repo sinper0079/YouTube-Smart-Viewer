@@ -56,8 +56,13 @@ class YTStreamer:
         separate video and audio streams, so the old progressive "best" format is
         often unavailable). Raises RuntimeError with a readable message on failure.
         """
+        # Prefer progressive (combined video+audio) formats for reliable sound and faster start.
+        # Separate DASH streams often produce silent playback in flet-video / mpv audio-file.
+        # Lower height first so the player can start sooner; fall back to separate only if needed.
         fmt = (
+            f"best[acodec!=none][vcodec!=none][height<=720]/"
             f"best[acodec!=none][vcodec!=none][height<=?{max_height}]/"
+            f"bestvideo[height<=720][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
             f"bestvideo[height<=?{max_height}][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
             f"bestvideo[height<=?{max_height}]+bestaudio/"
             "bestvideo+bestaudio/best"
@@ -67,7 +72,11 @@ class YTStreamer:
             "no_warnings": True,
             "skip_download": True,
             "format": fmt,
-            "socket_timeout": 20,
+            "socket_timeout": 15,
+            "retries": 3,
+            "fragment_retries": 3,
+            # Prefer formats that can start quickly
+            "format_sort": ["res:720", "proto:https", "vcodec:h264", "acodec:aac"],
         }
         try:
             with YoutubeDL(opts) as ydl:

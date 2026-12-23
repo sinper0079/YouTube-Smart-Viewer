@@ -18,7 +18,7 @@ DEFAULT_TEMPLATE = "%(title)s [%(id)s].%(ext)s"
 PLAYLIST_TEMPLATE = "%(playlist_title)s/%(playlist_index)02d - %(title)s [%(id)s].%(ext)s"
 
 # speed_profile -> concurrent fragment downloads (used when settings.concurrent_fragments is unset)
-SPEED_PROFILES = {"fast": 16, "balanced": 8, "safe": 1}
+SPEED_PROFILES = {"fast": 8, "balanced": 4, "safe": 1}  # lower defaults to reduce YouTube rate-limit risk
 
 
 def parse_rate_limit(value: str) -> Optional[float]:
@@ -109,6 +109,15 @@ class YTDownloader:
         if getattr(s, "skip_duplicates", False):
             archive = self.base_download_path / ".download_archive.txt"
             ydl_opts["download_archive"] = str(archive)
+
+        # Anti-block / reliability defaults (can be overridden by extra_args later if needed)
+        # Small sleep between metadata requests and a modest concurrent fragment count
+        # reduce the chance of YouTube "sign in to confirm you're not a bot" / rate limits.
+        ydl_opts.setdefault("sleep_requests", 0.5)
+        ydl_opts.setdefault("retries", 10)
+        ydl_opts.setdefault("fragment_retries", 10)
+        # Re-extract and resume if YouTube throttles the connection hard
+        ydl_opts.setdefault("throttledratelimit", 100 * 1024)  # 100 KB/s floor
 
     def download(
         self,
