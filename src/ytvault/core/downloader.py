@@ -40,7 +40,45 @@ def parse_rate_limit(value: str) -> Optional[float]:
     return rate if rate > 0 else None
 
 
-class YTDownloader:
+# Clients tried when YouTube returns 412 / format errors
+_YT_CLIENTS = [
+    ["android", "tv", "web"],
+    ["android_vr", "ios", "mweb"],
+    ["tv", "web_safari"],
+]
+
+
+def _is_bilibili(url: str) -> bool:
+    u = (url or "").lower()
+    return "bilibili.com" in u or "b23.tv" in u
+
+
+def resilient_extract(url: str, base_opts: dict):
+    """Extract info, retrying player clients on 412 / format errors."""
+    opts = dict(base_opts)
+    if _is_bilibili(url):
+        headers = dict(opts.get("http_headers") or {})
+        headers.setdefault("Origin", "https://www.bilibili.com")
+        headers.setdefault("Referer", "https://www.bilibili.com/")
+        opts["http_headers"] = headers
+    last = None
+    attempts = [None] + _YT_CLIENTS if not _is_bilibili(url) else [None]
+    for clients in attempts:
+        try:
+            o = dict(opts)
+            if clients:
+                o["extractor_args"] = {"youtube": {"player_client": clients}}
+            with YoutubeDL(o) as ydl:
+                return ydl.extract_info(url, download=False)
+        except Exception as ex:
+            last = ex
+            msg = str(ex)
+            if "412" not in msg and "format" not in msg.lower() and "DRM" not in msg:
+                raise
+            logger.info("extract retry after %s", msg.splitlines()[-1][:120])
+    if last:
+        raise last
+    return None
     """Handles downloading videos with yt-dlp, supporting categorization."""
 
     def __init__(
@@ -68,16 +106,15 @@ class YTDownloader:
         }
         if self.cookiefile and Path(self.cookiefile).exists():
             ydl_opts["cookiefile"] = str(self.cookiefile)
-        with YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-            if info and info.get("_type") == "playlist":
-                # Playlist URL: describe the playlist itself instead of failing on missing fields
-                entries = [e for e in (info.get("entries") or []) if e]
-                first = entries[0] if entries else {}
-                vi = VideoInfo.from_yt_dlp({**first, **{k: v for k, v in info.items() if v}})
-                vi.title = info.get("title") or vi.title
-                return vi
-            return VideoInfo.from_yt_dlp(info)
+        info = resilient_extract(url, ydl_opts)
+        if info and info.get("_type") == "playlist":
+            # Playlist URL: describe the playlist itself instead of failing on missing fields
+            entries = [e for e in (info.get("entries") or []) if e]
+            first = entries[0] if entries else {}
+            vi = VideoInfo.from_yt_dlp({**first, **{k: v for k, v in info.items() if v}})
+            vi.title = info.get("title") or vi.title
+            return vi
+        return VideoInfo.from_yt_dlp(info)
 
     def list_subtitles(self, url: str) -> Dict[str, Any]:
         """List available manual subtitles and auto-generated captions.

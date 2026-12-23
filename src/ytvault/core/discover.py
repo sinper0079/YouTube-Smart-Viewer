@@ -239,7 +239,7 @@ class Discoverer:
         self._cache: Dict[str, List[PosterItem]] = {}
         self._lock = threading.Lock()
 
-    def _ydl(self, flat: bool):
+    def _ydl(self, flat: bool, url: str = ""):
         import yt_dlp
         opts = {
             "quiet": True,
@@ -247,9 +247,16 @@ class Discoverer:
             "skip_download": True,
             "socket_timeout": self.timeout,
             "playlistend": self.limit,
+            "extractor_args": {"youtube": {"player_client": ["android", "tv", "web"]}},
         }
         if flat:
             opts["extract_flat"] = True
+        u = (url or "").lower()
+        if "bilibili.com" in u or "b23.tv" in u:
+            opts["http_headers"] = {
+                "Origin": "https://www.bilibili.com",
+                "Referer": "https://www.bilibili.com/",
+            }
         return yt_dlp.YoutubeDL(opts)
 
     def search(self, query: str, site: str = "youtube") -> List[PosterItem]:
@@ -310,7 +317,7 @@ class Discoverer:
                 site="bilibili",
             )
             try:
-                with self._ydl(flat=False) as ydl:
+                with self._ydl(flat=False, url=u) as ydl:
                     d = ydl.extract_info(u, download=False)
                 if d:
                     thumb = d.get("thumbnail") or _best_thumb(d) or fallback.thumbnail
