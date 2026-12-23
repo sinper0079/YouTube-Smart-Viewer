@@ -56,27 +56,26 @@ class YTStreamer:
         separate video and audio streams, so the old progressive "bv*+ba/b" format is
         often unavailable). Raises RuntimeError with a readable message on failure.
         """
-        # Prefer progressive (muxed) formats so the player has sound without
-        # needing a separate audio stream. Prefer the requested height, then fall back.
-        fmt = (
+        # Prefer the requested height. For 1080p+ most videos only have separate
+        # DASH streams (no progressive), so try height-limited bv*+ba first.
+        height_fmt = f"bv*[height<=?{max_height}]+ba/b"
+        progressive_fmt = (
             f"best[acodec!=none][vcodec!=none][height<=?{max_height}]/"
-            f"best[acodec!=none][vcodec!=none][height<=720]/"
             f"best[height<=?{max_height}]/best"
         )
+        format_tries = [
+            height_fmt,          # separate video+audio at requested height
+            progressive_fmt,     # progressive fallback
+            "bv*+ba/b",          # any best
+        ]
         # Some videos return a false "DRM protected" or "format not available"
-        # depending on the player client. Try several client sets and looser formats.
-        # Without a JS runtime (deno/node) many clients fail. Try a wide set.
+        # depending on the player client. Try several client sets.
         client_sets = [
-            ["mweb"],                   # mobile web often works without JS
+            ["mweb"],
             ["web"],
             ["ios"],
             ["android"],
             None,
-        ]
-        format_tries = [
-            "bv*+ba/b",                     # most lenient first
-            fmt,
-            "bv*+ba/b",
         ]
         last_err = None
         info = None
@@ -90,7 +89,7 @@ class YTStreamer:
                     "socket_timeout": 20,
                     "retries": 3,
                     "fragment_retries": 3,
-                    "format_sort": ["res:720", "proto:https", "vcodec:h264", "acodec:aac", "fps"],
+                    "format_sort": [f"res:{max_height}", "proto:https", "vcodec:h264", "acodec:aac", "fps"],
                     # Explicitly enable deno if present (yt-dlp only auto-detects sometimes)
                     "js_runtimes": {"deno": {}},
                 }

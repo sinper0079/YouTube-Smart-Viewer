@@ -629,18 +629,8 @@ class YTVaultApp:
         state = {"video": None, "sub_path": None}
 
         def close(_e=None):
-            video = state.get("video")
-            if video is not None and hasattr(video, "pause"):
-                try:
-                    result = video.pause()
-                    if hasattr(result, "__await__"):
-                        import asyncio
-                        try:
-                            asyncio.get_event_loop().create_task(result)
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
+            # Do not call video.pause() — flet-video's pause often times out
+            # and the control is destroyed with the dialog anyway.
             _close_dialog(self.page, dlg)
             self.page.on_keyboard_event = None
 
@@ -776,19 +766,7 @@ class YTVaultApp:
         state = {"video": None}
 
         def close(_e=None):
-            video = state.get("video")
-            if video is not None and hasattr(video, "pause"):
-                try:
-                    result = video.pause()
-                    # Flet Video.pause may return a coroutine; schedule it if so
-                    if hasattr(result, "__await__"):
-                        import asyncio
-                        try:
-                            asyncio.get_event_loop().create_task(result)
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
+            # Do not call video.pause() — it frequently times out in flet-video.
             _close_dialog(self.page, dlg)
             self.page.on_keyboard_event = None
 
