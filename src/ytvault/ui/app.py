@@ -1747,9 +1747,11 @@ class YTVaultApp:
         self.page.dialog = dlg
         self.page.update()
 
-    def _record_download(self, url: str, status: str, title: str = "", error: str = None):
+    def _record_download(self, url: str, status: str, title: str = "", error: str = None, extra: dict = None):
         """Append a direct download to history and refresh the queue page."""
         entry = {"url": url, "status": status, "title": title or url, "error": error}
+        if extra:
+            entry.update({k: v for k, v in extra.items() if v is not None})
         with self.queue._lock:
             self.queue.history.append(entry)
         self.queue._save_history()
@@ -1786,6 +1788,17 @@ class YTVaultApp:
             self.page.update()
 
             def task():
+                info = self.current_info
+                if not info or not getattr(info, "title", None):
+                    try:
+                        info = self.downloader.get_video_info(url)
+                        self.current_info = info
+                    except Exception:
+                        info = None
+                real_title = getattr(info, "title", None) or vid_title
+                if real_title and real_title != url:
+                    self.home_dl_status.value = f"下載中 · {preset.label} · {real_title[:50]}"
+                    self.page.update()
                 try:
                     result_path = self.downloader.download(
                         url,
@@ -1795,20 +1808,24 @@ class YTVaultApp:
                         is_playlist=is_playlist,
                         format_id=preset.id,
                     )
-                    done_title = result_path.stem
-                    if "[" in done_title:
+                    done_title = getattr(info, "title", None) or result_path.stem
+                    if "[" in done_title and done_title == result_path.stem:
                         done_title = done_title[:done_title.rfind("[")].strip() or done_title
+                    extra = {
+                        "duration": getattr(info, "duration", None) if info else None,
+                        "uploader": (getattr(info, "uploader", None) or getattr(info, "channel", None)) if info else None,
+                    }
                     self.status_text.value = f"下載完成: {done_title}"
                     self.home_dl_status.value = f"下載完成 · {done_title[:50]}"
                     self.home_dl_status.visible = True
                     self._remember_url(url, done_title)
-                    self._record_download(url, "success", done_title)
+                    self._record_download(url, "success", done_title, extra=extra)
                     self._refresh_library()
                 except Exception as ex:
                     self.status_text.value = f"下載失敗: {ex}"
                     self.home_dl_status.value = f"下載失敗: {ex}"
                     self.home_dl_status.visible = True
-                    self._record_download(url, "failed", vid_title, str(ex))
+                    self._record_download(url, "failed", real_title, str(ex))
                 finally:
                     self.progress_bar.visible = False
                     self.page.update()
