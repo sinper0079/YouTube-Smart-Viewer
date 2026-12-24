@@ -744,11 +744,10 @@ class YTVaultApp:
                     from ytvault.core.dub_models import DubbingConfig
                     source = url or str(path)
                     cfg = DubbingConfig(
-                        source_url=source,
-                        target_lang=lang_code,
+                        target_language=lang_code,
                         tts_engine=getattr(self.settings, "tts_engine", "edge") or "edge",
                     )
-                    result = Dubber(self.downloader, progress_callback=progress).run(cfg)
+                    result = Dubber(self.downloader, progress_callback=progress).run_full_dub(source, cfg)
                     if getattr(result, "error", None):
                         dub_status.value = f"失敗: {result.error}"
                     else:
@@ -984,11 +983,10 @@ class YTVaultApp:
                     from ytvault.core.dubber import Dubber
                     from ytvault.core.dub_models import DubbingConfig
                     cfg = DubbingConfig(
-                        source_url=url,
-                        target_lang=lang_code,
+                        target_language=lang_code,
                         tts_engine=getattr(self.settings, "tts_engine", "edge") or "edge",
                     )
-                    result = Dubber(self.downloader, progress_callback=progress).run(cfg)
+                    result = Dubber(self.downloader, progress_callback=progress).run_full_dub(url, cfg)
                     if getattr(result, "error", None):
                         dub_status.value = f"失敗: {result.error}"
                     else:
