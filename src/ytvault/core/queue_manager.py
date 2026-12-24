@@ -283,8 +283,10 @@ class DownloadQueue:
                         if url in self.active:
                             self.active.remove(url)
                         self.current = self.active[0] if self.active else None
-                        still = bool(self.active or self.queue or self.running)
-                    if not still and self.on_progress:
+                        done = not self.active and not self.queue
+                        if done:
+                            self.running = False
+                    if done and self.on_progress:
                         self.on_progress("佇列完成", 100)
 
         for _ in range(self.workers):
