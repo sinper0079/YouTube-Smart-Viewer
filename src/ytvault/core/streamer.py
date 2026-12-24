@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 from typing import Optional, Dict, Any
 from yt_dlp import YoutubeDL
@@ -10,6 +11,19 @@ logger = logging.getLogger(__name__)
 # Short-lived cache so the same video doesn't re-extract on every play
 _playback_cache: Dict[str, tuple] = {}
 _CACHE_TTL = 180  # seconds
+
+
+def _normalize_bili_url(url: str) -> str:
+    """Turn BV..._pN (yt-dlp anthology id) into a real page URL with ?p=N."""
+    if not url:
+        return url
+    m = re.search(r"(BV[0-9A-Za-z]+)_p(\d+)", url)
+    if m:
+        return f"https://www.bilibili.com/video/{m.group(1)}?p={m.group(2)}"
+    m = re.search(r"(av\d+)_p(\d+)", url, re.I)
+    if m:
+        return f"https://www.bilibili.com/video/{m.group(1)}?p={m.group(2)}"
+    return url
 
 
 class YTStreamer:
@@ -62,6 +76,8 @@ class YTStreamer:
         if cached and now - cached[0] < _CACHE_TTL:
             return cached[1]
 
+        url = _normalize_bili_url(url)
+
         height_fmt = f"bv*[height<=?{max_height}][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=?{max_height}]+ba/b"
         progressive_fmt = (
             f"best[acodec!=none][vcodec^=avc1][height<=?{max_height}]/"
@@ -112,11 +128,27 @@ class YTStreamer:
                 try:
                     with YoutubeDL(opts) as ydl:
                         info = ydl.extract_info(url, download=False)
-                    if info:
+                    if info and (info.get("url") or info.get("formats") or info.get("requested_formats")):
                         break
+                    info = None
                 except Exception as e:
                     msg = str(e).replace("ERROR: ", "").strip() or e.__class__.__name__
                     last_err = msg
+                    # Bilibili often needs a logged-in browser session for formats
+                    if is_bili and any(k in msg.lower() for k in ("format", "412", "precondition")):
+                        for browser in ("chrome", "edge", "firefox"):
+                            try:
+                                retry = dict(opts)
+                                retry.pop("cookiefile", None)
+                                retry["cookiesfrombrowser"] = (browser,)
+                                with YoutubeDL(retry) as ydl:
+                                    info = ydl.extract_info(url, download=False)
+                                if info and (info.get("url") or info.get("formats") or info.get("requested_formats")):
+                                    break
+                            except Exception:
+                                info = None
+                        if info:
+                            break
                     if not any(k in msg.lower() for k in ("drm", "unavailable", "format", "private")):
                         raise RuntimeError(msg)
             if info:
@@ -124,7 +156,10 @@ class YTStreamer:
         if not info:
             hint = ""
             if last_err and ("format" in last_err.lower() or "drm" in last_err.lower()):
-                hint = "（提示：安裝 deno 可以解決大部分格式問題，見 https://deno.land）"
+                if is_bili:
+                    hint = "（Bilibili 需要登入：請在 Chrome 或 Edge 登入 Bilibili 再試）"
+                else:
+                    hint = "（提示：安裝 deno 可以解決大部分格式問題，見 https://deno.land）"
             raise RuntimeError((last_err or "無法取得影片資訊") + hint)
         if info.get("_type") == "playlist":
             entries = [e for e in (info.get("entries") or []) if e]
