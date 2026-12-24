@@ -90,12 +90,8 @@ class YTStreamer:
         if is_bili:
             height_fmt = f"best[acodec!=none][vcodec!=none][height<=?{max_height}]/bv*[height<=?{max_height}]+ba/b"
             progressive_fmt = "best[acodec!=none][vcodec!=none]/bv*+ba/b"
-        client_sets = [
-            None if is_bili else ["mweb"],
-            None if is_bili else ["ios"],
-            None if is_bili else ["android"],
-            None,
-        ]
+        # One client first. Extra clients only after a real failure — each one is a full extract.
+        client_sets = [None] if is_bili else [None, ["mweb"]]
         last_err = None
         info = None
         for clients in client_sets:
@@ -105,9 +101,9 @@ class YTStreamer:
                     "no_warnings": True,
                     "skip_download": True,
                     "format": try_fmt,
-                    "socket_timeout": 12,
-                    "retries": 2,
-                    "fragment_retries": 2,
+                    "socket_timeout": 8,
+                    "retries": 1,
+                    "fragment_retries": 1,
                     "format_sort": [f"res:{max_height}", "proto:https", "vcodec:h264", "acodec:aac"],
                     "js_runtimes": {"deno": {}},
                 }
