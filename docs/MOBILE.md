@@ -7,17 +7,17 @@ YTVault 用 Flet，可以出 Android APK。手機搵唔到 desktop 個程式，�
 喺專案目錄：
 
 ```powershell
+git pull
+python tools/fetch_android_ffmpeg.py
 pip install flet
-flet build apk --split-per-abi
-```
-
-第一次會自動裝 Android SDK 同 JDK 17，要幾分鐘。完成後 APK 喺 `build/apk/`。
-
-只出常用 64-bit 手機：
-
-```powershell
 flet build apk --arch arm64-v8a
 ```
+
+`fetch_android_ffmpeg.py` 從 Tyrrrz/FFmpegBin 下載 Android arm64 嘅 ffmpeg，放到 `assets/bin/ffmpeg`。呢個檔唔入 git。Linux 嘅 arm64 ffmpeg 喺手機跑唔到。
+
+第一次 `flet build` 會自動裝 Android SDK 同 JDK 17。APK 喺 `build/apk/`。
+
+冇放 ffmpeg 都可以出包。下載會落單檔，唔合併。
 
 ## 點樣裝
 
