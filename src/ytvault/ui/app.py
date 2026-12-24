@@ -2056,7 +2056,7 @@ class YTVaultApp:
         )
         self.set_cookie = ft.TextField(label="Cookies 檔案路徑", value=s.cookiefile or "", expand=True)
         self.login_status = ft.Text("")
-        login_btn = ft.ElevatedButton("從瀏覽器讀取登入", on_click=self._on_import_browser_cookies)
+        login_btn = ELEVATED_BUTTON("從瀏覽器讀取登入", on_click=self._on_import_browser_cookies)
         self.set_template = ft.TextField(label="輸出檔名模板", value=s.output_template, expand=True)
         self.set_sponsor = ft.TextField(label="SponsorBlock 移除", hint_text="例如 sponsor,intro,outro", value=s.sponsorblock)
         self.set_rate = ft.TextField(label="速度限制", hint_text="例如 2M", value=s.rate_limit, width=160)
