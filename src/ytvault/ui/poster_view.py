@@ -263,9 +263,15 @@ class PosterBrowser:
             self._render(gen, source, rows, finished=False)
 
         threads = [threading.Thread(target=work, args=(r,), daemon=True) for r in pending]
+        # Two at a time. Six simultaneous yt-dlp searches is slower, not faster.
+        running = []
         for t in threads:
             t.start()
-        for t in threads:
+            running.append(t)
+            if len(running) >= 2:
+                running[0].join()
+                running.pop(0)
+        for t in running:
             t.join()
         if gen != self._generation:
             return

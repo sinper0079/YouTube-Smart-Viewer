@@ -233,7 +233,7 @@ def recent_to_items(recent: Iterable[dict]) -> List[PosterItem]:
 class Discoverer:
     """Fetches poster listings with yt-dlp, with an in-memory cache."""
 
-    def __init__(self, limit: int = 14, timeout: int = 20):
+    def __init__(self, limit: int = 8, timeout: int = 12):
         self.limit = limit
         self.timeout = timeout
         self._cache: Dict[str, List[PosterItem]] = {}
