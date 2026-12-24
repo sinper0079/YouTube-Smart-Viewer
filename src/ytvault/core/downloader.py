@@ -81,6 +81,18 @@ def resilient_extract(url: str, base_opts: dict):
         except Exception as ex:
             last = ex
             msg = str(ex)
+            if "412" in msg and _is_bilibili(url):
+                try:
+                    from ytvault.core.bili_cookies import bili_cookiefile
+                    ck = bili_cookiefile(force=True)
+                    if ck:
+                        opts["cookiefile"] = str(ck)
+                        o = dict(opts)
+                        with YoutubeDL(o) as ydl:
+                            return ydl.extract_info(url, download=False)
+                except Exception as retry_ex:
+                    last = retry_ex
+                    msg = str(retry_ex)
             if "412" not in msg and "format" not in msg.lower() and "DRM" not in msg:
                 raise
             logger.info("extract retry after %s", msg.splitlines()[-1][:120])

@@ -32,10 +32,10 @@ def _ck(domain, path, secure, expiry, name, value) -> str:
     ])
 
 
-def bili_cookiefile(cache_dir: Path | None = None) -> Path | None:
+def bili_cookiefile(cache_dir: Path | None = None, force: bool = False) -> Path | None:
     """Return a Netscape cookie file with fresh buvid cookies, or None."""
     global _CACHE
-    if _CACHE and _CACHE.exists():
+    if not force and _CACHE and _CACHE.exists():
         return _CACHE
     try:
         req = urllib.request.Request(
