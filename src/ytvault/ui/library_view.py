@@ -117,6 +117,7 @@ def build_library_view(
     layout: str = "list",
     size: str = "medium",
     on_mode_change: Callable = None,
+    mobile: bool = False,
 ) -> ft.Column:
     search_field = ft.TextField(
         label="搜尋",
@@ -147,6 +148,8 @@ def build_library_view(
     items = []
     if layout == "grid":
         runs = _GRID_RUNS.get(size, 2)
+        if mobile:
+            runs = {"large": 1, "medium": 2, "small": 2}.get(size, 2)
         row = []
         for p in shown:
             row.append(_grid_item(p, on_play, on_delete, size))

@@ -1386,6 +1386,7 @@ class YTVaultApp:
             layout=layout,
             size=size,
             on_mode_change=self._on_library_mode,
+            mobile=self.is_mobile,
         )
 
     def _on_library_mode(self, layout: str, size: str):
