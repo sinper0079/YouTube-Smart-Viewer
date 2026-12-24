@@ -356,11 +356,28 @@ class YTDownloader:
                 ydl.download([url])
         except Exception as e:
             msg = str(e)
-            if "format" in msg.lower() and "not available" in msg.lower():
-                logger.warning("Requested format unavailable, retrying with best: %s", msg)
-                ydl_opts["format"] = "bv*+ba/b"
-                with YoutubeDL(ydl_opts) as ydl:
-                    ydl.download([url])
+            # "format not available" and some "DRM" reports are a missing format or
+            # a failed JS challenge. Retry a single file, then other player clients.
+            if "format" in msg.lower() and "not available" in msg.lower() or "DRM" in msg:
+                logger.warning("Format failed, retrying with best: %s", msg.splitlines()[-1][:160])
+                ydl_opts["format"] = "best[ext=mp4]/best"
+                try:
+                    with YoutubeDL(ydl_opts) as ydl:
+                        ydl.download([url])
+                except Exception as e2:
+                    last = e2
+                    for clients in _YT_CLIENTS:
+                        try:
+                            o = dict(ydl_opts)
+                            o["extractor_args"] = {"youtube": {"player_client": clients}}
+                            with YoutubeDL(o) as ydl:
+                                ydl.download([url])
+                            last = None
+                            break
+                        except Exception as e3:
+                            last = e3
+                    if last:
+                        raise last
             else:
                 raise
 
