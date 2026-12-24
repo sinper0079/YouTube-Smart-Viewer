@@ -197,10 +197,13 @@ class YTStreamer:
             # If this format has no audio, attach the best audio format
             audio_url = None
             if info.get("acodec") in (None, "none"):
-                for f in info.get("formats") or []:
-                    if f.get("url") and f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none"):
-                        audio_url = f["url"]
-                        break
+                audio_candidates = [
+                    f for f in info.get("formats") or []
+                    if f.get("url") and f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none")
+                ]
+                audio_candidates.sort(key=lambda f: f.get("abr") or f.get("tbr") or 0, reverse=True)
+                if audio_candidates:
+                    audio_url = audio_candidates[0]["url"]
             result = {"video": info["url"], "audio": audio_url, "title": title, "headers": headers}
         else:
             for f in info.get("formats") or []:
