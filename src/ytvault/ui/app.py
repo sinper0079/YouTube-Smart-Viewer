@@ -815,15 +815,17 @@ class YTVaultApp:
             _open_dialog(self.page, menu)
 
         dub_btn = ft.TextButton("AI 轉音軌", icon=ICONS.RECORD_VOICE_OVER, on_click=open_dub_menu)
-
+        local_actions = [sub_btn, dub_btn]
         dlg = ft.AlertDialog(
             modal=False,
             title=ft.Row([title_text, ft.Container(expand=True), info_text]),
-            content=ft.Column([body, ft.Row([dub_ring, dub_status, dub_bar], spacing=8)], tight=True),
-            actions=[
-                sub_btn,
-                dub_btn,
-                ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
+            content=ft.Column([
+                body,
+                ft.Row([dub_ring, dub_status, dub_bar], spacing=8),
+                ft.Row(local_actions, wrap=True) if self.is_mobile else ft.Container(),
+            ], tight=True),
+            actions=[ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close)] if self.is_mobile else [
+                sub_btn, dub_btn, ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
             ],
             on_dismiss=close,
         )
@@ -1068,6 +1070,10 @@ class YTVaultApp:
             _open_dialog(self.page, menu)
 
         dub_btn = ft.TextButton("AI 轉音軌", icon=ICONS.RECORD_VOICE_OVER, on_click=open_dub_menu)
+        stream_actions = [
+            quality_menu, sub_menu, download_menu, dub_btn,
+            ft.TextButton("加入佇列", icon=ICONS.QUEUE if hasattr(ICONS, "QUEUE") else ICONS.ADD, on_click=queue_this),
+        ]
 
         def close(_e=None):
             _close_dialog(self.page, dlg)
@@ -1076,13 +1082,12 @@ class YTVaultApp:
         dlg = ft.AlertDialog(
             modal=False,
             title=title_text,
-            content=ft.Column([body, ft.Row([dub_ring, dub_status, dub_bar], spacing=8)], tight=True),
-            actions=[
-                quality_menu,
-                sub_menu,
-                download_menu,
-                dub_btn,
-                ft.TextButton("加入佇列", icon=ICONS.QUEUE if hasattr(ICONS, "QUEUE") else ICONS.ADD, on_click=queue_this),
+            content=ft.Column([
+                body,
+                ft.Row([dub_ring, dub_status, dub_bar], spacing=8),
+                ft.Row(stream_actions, wrap=True) if self.is_mobile else ft.Container(),
+            ], tight=True),
+            actions=[ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close)] if self.is_mobile else stream_actions + [
                 ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
             ],
             on_dismiss=close,
