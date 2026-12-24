@@ -6,7 +6,7 @@ import logging
 import shutil
 from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List
-from yt_dlp import YoutubeDL
+from ytvault.core.platform import CAPABILITIES
 
 from .models import VideoInfo, DownloadProgress
 from .format_catalog import PRESETS, get_format
@@ -322,7 +322,10 @@ class YTDownloader:
             ydl_opts["skip_download"] = True  # script-only: don't download the video
 
         if not audio_only and quality == "bv*+ba/b":
-            ydl_opts["format"] = "bv*+ba/b"
+            # Desktop merges video+audio. Mobile without ffmpeg takes a single file.
+            ydl_opts["format"] = CAPABILITIES.merge_format
+        if CAPABILITIES.has_ffmpeg:
+            ydl_opts["ffmpeg_location"] = shutil.which("ffmpeg")
 
         if preset is not None and preset.id == "compress":
             # Smaller file: cap at 720p and prefer efficient codecs
