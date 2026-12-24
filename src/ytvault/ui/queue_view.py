@@ -11,7 +11,10 @@ ICONS = ft.Icons if hasattr(ft, "Icons") else ft.icons
 ELEVATED_BUTTON = getattr(ft, "ElevatedButton", None) or ft.Button
 
 
-def build_queue_controls(queue_list: ft.ListView, on_start, on_stop, on_retry) -> list:
+def build_queue_controls(queue_list: ft.ListView, on_start, on_stop, on_retry, mobile: bool = False) -> list:
+    if mobile:
+        queue_list.height = None
+        queue_list.expand = True
     return [
         ft.Text("下載佇列", size=18, weight=ft.FontWeight.BOLD),
         queue_list,
@@ -19,5 +22,5 @@ def build_queue_controls(queue_list: ft.ListView, on_start, on_stop, on_retry) -
             ELEVATED_BUTTON("開始", icon=ICONS.PLAY_ARROW, on_click=on_start),
             ELEVATED_BUTTON("停止", icon=ICONS.STOP, on_click=on_stop),
             ELEVATED_BUTTON("重試失敗", icon=ICONS.REPLAY, on_click=on_retry),
-        ]),
+        ], wrap=True),
     ]

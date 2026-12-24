@@ -397,6 +397,7 @@ class YTVaultApp:
                     on_start=self._on_queue_start,
                     on_stop=self._on_queue_stop,
                     on_retry=self._on_queue_retry,
+                    mobile=self.is_mobile,
                 ),
                 self.queue_status,
                 ft.Divider(),
@@ -465,7 +466,7 @@ class YTVaultApp:
                     ft.IconButton(ICONS.CLOSE, tooltip="關閉", on_click=lambda _e: _close_dialog(self.page, self.link_panel)),
                 ]),
                 content=ft.Container(
-                    width=760,
+                    width=340 if self.is_mobile else 760,
                     content=ft.Column(self.link_panel_controls, scroll=ft.ScrollMode.AUTO, tight=True, spacing=10),
                 ),
                 actions=[ft.TextButton("關閉", on_click=lambda _e: _close_dialog(self.page, self.link_panel))],
@@ -2136,7 +2137,7 @@ class YTVaultApp:
                 self.sub_url_field,
                 self.sub_name_field,
                 ELEVATED_BUTTON("訂閱", icon=ICONS.ADD, on_click=self._on_sub_add),
-            ]),
+            ], wrap=True),
             ft.Row([
                 ELEVATED_BUTTON("檢查新影片", icon=ICONS.REFRESH, on_click=self._on_check_subs),
                 self.subs_status,
