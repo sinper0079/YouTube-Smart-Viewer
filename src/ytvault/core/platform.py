@@ -16,10 +16,12 @@ from pathlib import Path
 
 def _platform_name() -> str:
     env = (os.environ.get("FLET_PLATFORM") or "").lower()
-    if env:
+    if env in ("android", "ios"):
         return env
     if sys.platform == "android" or "ANDROID_ARGUMENT" in os.environ:
         return "android"
+    if sys.platform == "ios" or os.environ.get("IPHONEOS_DEPLOYMENT_TARGET"):
+        return "ios"
     if sys.platform == "darwin":
         return "macos"
     if sys.platform.startswith("linux"):
@@ -31,8 +33,9 @@ def _platform_name() -> str:
 
 def _app_data_dir() -> Path:
     """Writable folder that exists on every platform."""
-    if _platform_name() == "android":
-        # App-private storage. A desktop path like E:\ does not exist here.
+    name = _platform_name()
+    if name in ("android", "ios"):
+        # App sandbox. A desktop path like E:\ does not exist here.
         base = Path(os.environ.get("HOME") or "/data/data")
         return base / "YTVault"
     return Path.home() / "YTVault"
@@ -101,12 +104,13 @@ def storage_root(preferred: str | None = None) -> Path:
 def detect() -> Capabilities:
     name = _platform_name()
     mobile = name in ("android", "ios")
-    ffmpeg = find_ffmpeg()
+    # iOS will not run a bundled ffmpeg CLI. Android can, if the binary is present.
+    ffmpeg = None if name == "ios" else find_ffmpeg()
     return Capabilities(
         name=name,
         is_mobile=mobile,
         has_ffmpeg=ffmpeg is not None,
-        has_deno=shutil.which("deno") is not None,
+        has_deno=False if mobile else shutil.which("deno") is not None,
         can_read_browser_cookies=not mobile,
         can_run_local_models=not mobile,
         data_dir=_app_data_dir(),

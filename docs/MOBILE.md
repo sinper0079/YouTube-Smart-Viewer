@@ -19,6 +19,21 @@ flet build apk --arch arm64-v8a
 
 冇放 ffmpeg 都可以出包。下載會落單檔，唔合併。
 
+## iOS
+
+同一套 code。`is_mobile` 已包括 iOS，版面同 Android 一樣。
+
+| 項目 | iOS |
+|------|-----|
+| 出包 | `flet build ipa`，**只可以喺 Mac + Xcode** 跑 |
+| 播放 | `flet-video` 支援 |
+| 下載 | `yt-dlp` 得，落單檔（冇合併） |
+| ffmpeg | 唔用。App 沙盒唔准跑額外命令 |
+| Cookie／本機模型 | 同 Android，冇 |
+| 下載路徑 | App 自己嘅資料夾 |
+
+冇 Mac 可以出 web 版，iPhone 用瀏覽器開。
+
 ## 點樣裝
 
 1. 將 APK 傳到手機（USB、雲端、或者 Flet Studio 嘅下載頁）
