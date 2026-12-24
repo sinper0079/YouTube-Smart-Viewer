@@ -1,6 +1,7 @@
 import logging
 import re
 import time
+from pathlib import Path
 from typing import Optional, Dict, Any
 from yt_dlp import YoutubeDL
 
@@ -120,7 +121,8 @@ class YTStreamer:
                     }
                     try:
                         from ytvault.core.bili_cookies import bili_cookiefile
-                        ck = bili_cookiefile()
+                        user_ck = Path.home() / ".ytvault" / "browser_cookies.txt"
+                        ck = user_ck if user_ck.exists() else bili_cookiefile()
                         if ck:
                             opts["cookiefile"] = str(ck)
                     except Exception:

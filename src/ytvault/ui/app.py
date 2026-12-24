@@ -2055,6 +2055,8 @@ class YTVaultApp:
             on_change=self._on_path_changed,
         )
         self.set_cookie = ft.TextField(label="Cookies 檔案路徑", value=s.cookiefile or "", expand=True)
+        self.login_status = ft.Text("")
+        login_btn = ft.ElevatedButton("從瀏覽器讀取登入", on_click=self._on_import_browser_cookies)
         self.set_template = ft.TextField(label="輸出檔名模板", value=s.output_template, expand=True)
         self.set_sponsor = ft.TextField(label="SponsorBlock 移除", hint_text="例如 sponsor,intro,outro", value=s.sponsorblock)
         self.set_rate = ft.TextField(label="速度限制", hint_text="例如 2M", value=s.rate_limit, width=160)
@@ -2083,7 +2085,7 @@ class YTVaultApp:
         )
         self.set_interests = ft.TextField(
             label="主頁興趣 / 主題（用逗號分隔）",
-            hint_text="例如：廣東歌, Python 教學, Minecraft",
+            hint_text="例如：廣東歌, Healthy diet, Python 教學",
             value=", ".join(getattr(s, "interests", []) or []),
             expand=True,
         )
@@ -2091,7 +2093,8 @@ class YTVaultApp:
         return ft.Column([
             ft.Text("設定", size=18, weight=ft.FontWeight.BOLD),
             ft.Row([self.set_path]),
-            ft.Row([self.set_cookie]),
+            ft.Row([self.set_cookie, login_btn]),
+            self.login_status,
             ft.Row([self.set_template]),
             ft.Row([self.set_sponsor, self.set_rate, self.set_fragments], wrap=True),
             ft.Row([self.set_speed, self.set_quick, self.set_tts], wrap=True),
@@ -2100,6 +2103,46 @@ class YTVaultApp:
             ft.Row([ELEVATED_BUTTON("儲存設定", icon=ICONS.SAVE if hasattr(ICONS, "SAVE") else None, on_click=self._on_save_settings), self.settings_status]),
         ], scroll=ft.ScrollMode.AUTO, expand=True)
 
+
+    def _on_import_browser_cookies(self, e):
+        """Read Bilibili/YouTube login from the browser the user is already signed in to."""
+        self.login_status.value = "讀取中..."
+        self.login_status.color = None
+        self.page.update()
+
+        def work():
+            out = Path.home() / ".ytvault" / "browser_cookies.txt"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            last = None
+            for browser in ("chrome", "edge", "firefox"):
+                try:
+                    from yt_dlp import YoutubeDL
+                    with YoutubeDL({
+                        "quiet": True,
+                        "no_warnings": True,
+                        "skip_download": True,
+                        "cookiesfrombrowser": (browser,),
+                        "cookiefile": str(out),
+                    }) as ydl:
+                        ydl.extract_info("https://www.bilibili.com/", download=False)
+                    if out.exists() and out.stat().st_size > 50:
+                        self.set_cookie.value = str(out)
+                        self.settings.cookiefile = str(out)
+                        self.config.user_settings = self.settings
+                        self.config.save()
+                        self.downloader.cookiefile = out
+                        self.login_status.value = f"已從 {browser} 讀取登入"
+                        self.login_status.color = "green"
+                        self.page.update()
+                        return
+                except Exception as ex:
+                    last = ex
+                    continue
+            self.login_status.value = f"讀取失敗：請先在 Chrome 或 Edge 登入 Bilibili。{last or ''}"
+            self.login_status.color = "red"
+            self.page.update()
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _on_path_changed(self, e):
         """Auto-apply download path as the user types (debounced lightly by Flet)."""
