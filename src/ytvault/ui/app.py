@@ -191,12 +191,14 @@ class YTVaultApp:
 
         self.page.title = "YTVault - YouTube Downloader & Streamer"
         self.page.theme_mode = ft.ThemeMode.DARK if self.settings.dark_mode else ft.ThemeMode.SYSTEM
-        self.page.padding = 20
-        try:
-            self.page.window.width = 960
-            self.page.window.height = 800
-        except Exception:
-            pass
+        self.is_mobile = self._detect_mobile()
+        self.page.padding = 8 if self.is_mobile else 20
+        if not self.is_mobile:
+            try:
+                self.page.window.width = 960
+                self.page.window.height = 800
+            except Exception:
+                pass
 
         self.info_text = ft.Text("請輸入連結後按「取得資訊」", selectable=True)
         self.sub_status = ft.Text("", size=12, color=COLORS.GREY, selectable=True)
@@ -294,6 +296,24 @@ class YTVaultApp:
         threading.Thread(target=_deferred_reload, daemon=True).start()
 
     # ------------------------------------------------------------------ UI
+    def _detect_mobile(self) -> bool:
+        """True on Android/iOS, or when the window is phone-sized."""
+        plat = str(getattr(self.page, "platform", "") or "").lower()
+        if any(k in plat for k in ("android", "ios")):
+            return True
+        try:
+            w = getattr(self.page, "width", None) or getattr(getattr(self.page, "window", None), "width", None)
+            if w and int(w) < 700:
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _player_size(self) -> tuple:
+        if self.is_mobile:
+            return 360, 202
+        return 860, 484
+
     def _build_ui(self):
         home_controls = build_home_controls(
             on_fetch=self._on_fetch_info,
@@ -622,9 +642,10 @@ class YTVaultApp:
 
     def _play_local_in_player(self, path: Path, title: str = "", url: str = ""):
         """Play a downloaded file with info, subtitle controls, and on-demand subtitle download."""
+        pw, ph = self._player_size()
         body = ft.Container(
-            width=860,
-            height=484,
+            width=pw,
+            height=ph,
             bgcolor="black",
             alignment=ft.Alignment.CENTER,
             content=ft.Column(
@@ -835,9 +856,10 @@ class YTVaultApp:
             self._play_local_in_player(local_path, title or local_path.stem, url=url)
             return
 
+        pw, ph = self._player_size()
         body = ft.Container(
-            width=860,
-            height=484,
+            width=pw,
+            height=ph,
             bgcolor="black",
             alignment=ft.Alignment.CENTER,
             content=ft.Column(
@@ -960,9 +982,10 @@ class YTVaultApp:
             "langs": [],
         }
 
+        pw, ph = self._player_size()
         body = ft.Container(
-            width=860,
-            height=484,
+            width=pw,
+            height=ph,
             bgcolor="black",
             alignment=ft.Alignment.CENTER,
             content=ft.Column(
