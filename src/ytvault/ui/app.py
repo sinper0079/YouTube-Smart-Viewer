@@ -323,6 +323,7 @@ class YTVaultApp:
             on_add_queue=self._on_add_queue,
             on_stream=self._on_stream,
             url_field=None,
+            mobile=self.is_mobile,
         )
         self.url_field = home_controls.url_field
 
@@ -502,14 +503,14 @@ class YTVaultApp:
                     ft.IconButton(ICONS.CLOSE, tooltip="關閉", on_click=lambda _e: _close_dialog(self.page, self.search_panel)),
                 ]),
                 content=ft.Container(
-                    width=620,
+                    width=340 if self.is_mobile else 620,
                     content=ft.Column([
                         ft.Row([
                             self.search_field,
                             ft.IconButton(ICONS.MIC, tooltip="語音搜尋", on_click=self._on_voice_search),
                             self.search_site,
                             ELEVATED_BUTTON("搜尋", icon=ICONS.SEARCH, on_click=self._on_search_submit),
-                        ]),
+                        ], wrap=True),
                         self.search_status,
                         ft.Text("結果會以海報形式顯示喺主頁；撳海報即播放。", size=12, color=COLORS.GREY),
                     ], tight=True, spacing=8),

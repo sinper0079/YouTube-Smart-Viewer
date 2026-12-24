@@ -18,6 +18,7 @@ def build_home_controls(
     on_add_queue,
     on_stream,
     url_field=None,
+    mobile: bool = False,
 ) -> list:
     """Build the main home controls."""
     if url_field is None:
@@ -29,12 +30,12 @@ def build_home_controls(
         )
     controls = _ControlList([
         ft.Text("下載", size=20, weight=ft.FontWeight.BOLD),
-        ft.Row([url_field, ELEVATED_BUTTON("取得資訊", on_click=on_fetch)]),
+        ft.Row([url_field, ELEVATED_BUTTON("取得資訊", on_click=on_fetch)], wrap=mobile),
         ft.Row([
             ELEVATED_BUTTON("下載", icon=ICONS.DOWNLOAD, on_click=on_download),
             ELEVATED_BUTTON("加入佇列", icon=ICONS.QUEUE, on_click=on_add_queue),
             ELEVATED_BUTTON("串流", icon=ICONS.PLAY_CIRCLE, on_click=on_stream),
-        ]),
+        ], wrap=True),
     ])
     controls.url_field = url_field
     return controls
