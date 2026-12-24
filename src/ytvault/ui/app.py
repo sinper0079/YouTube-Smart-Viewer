@@ -2273,8 +2273,16 @@ class YTVaultApp:
             expand=True,
         )
         self.settings_status = ft.Text("")
+        from ytvault.core.platform import CAPABILITIES
+        cap_line = (
+            f"平台: {CAPABILITIES.name}"
+            f"  ·  ffmpeg: {'有' if CAPABILITIES.has_ffmpeg else '冇'}"
+            f"  ·  瀏覽器登入: {'有' if CAPABILITIES.can_read_browser_cookies else '冇'}"
+            f"  ·  本機模型: {'有' if CAPABILITIES.can_run_local_models else '冇'}"
+        )
         return ft.Column([
             ft.Text("設定", size=18, weight=ft.FontWeight.BOLD),
+            ft.Text(cap_line, size=12, color=COLORS.GREY),
             ft.Row([self.set_path]),
             ft.Row(cookie_row),
             self.login_status,
