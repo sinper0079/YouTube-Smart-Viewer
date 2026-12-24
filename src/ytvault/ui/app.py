@@ -2070,23 +2070,24 @@ class YTVaultApp:
                 pending = list(self.queue.queue)
                 history = list(self.queue.history[-50:])
             current = self.queue.current
-            if current:
-                pct = getattr(self, "_queue_percent", 0) or 0
-                # Prefer title if we already have meta for this url
-                title = current
-                with self.queue._lock:
-                    for item in self.queue.queue:
-                        item_url = item if isinstance(item, str) else item.get("url")
-                        if item_url == current and isinstance(item, dict) and item.get("title"):
-                            title = item["title"]
-                            break
-                self.queue_list.controls.append(
-                    ft.ListTile(
-                        leading=ft.Icon(ICONS.DOWNLOAD),
-                        title=ft.Text(f"下載中: {title}", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                        subtitle=ft.ProgressBar(value=pct / 100.0 if pct else None, color="#4CAF50"),
+            active = list(getattr(self.queue, "active", []) or [])
+            if active or current:
+                shown = active or [current]
+                for url in shown:
+                    title = url
+                    with self.queue._lock:
+                        for item in self.queue.queue:
+                            item_url = item if isinstance(item, str) else item.get("url")
+                            if item_url == url and isinstance(item, dict) and item.get("title"):
+                                title = item["title"]
+                                break
+                    self.queue_list.controls.append(
+                        ft.ListTile(
+                            leading=ft.Icon(ICONS.DOWNLOAD),
+                            title=ft.Text(f"下載中: {title}", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                            subtitle=ft.ProgressBar(value=pct / 100.0 if pct else None, color="#4CAF50"),
+                        )
                     )
-                )
             for i, item in enumerate(pending):
                 if isinstance(item, str):
                     display = item

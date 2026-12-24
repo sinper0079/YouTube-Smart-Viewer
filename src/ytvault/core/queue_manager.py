@@ -12,19 +12,23 @@ logger = logging.getLogger(__name__)
 
 
 class DownloadQueue:
-    """Sequential download queue with persistent history and thread safety."""
+    """Download queue with persistent history, persistent pending items, and two workers."""
 
     def __init__(self, downloader, on_progress: Optional[Callable] = None, history_path: Optional[Path] = None):
         self.downloader = downloader
         self.on_progress = on_progress
-        self.queue: List[str] = []
+        self.queue: List[dict] = []
         self.history: List[dict] = []
         self.running = False
         self.current: Optional[str] = None
+        self.active: List[str] = []
+        self.workers = 2
         self._lock = threading.RLock()
         self.history_path = history_path or Path.home() / ".ytvault" / "history.json"
+        self.queue_path = self.history_path.parent / "queue.json"
         self.history_path.parent.mkdir(parents=True, exist_ok=True)
         self._load_history()
+        self._load_queue()
 
     def _load_history(self):
         if self.history_path.exists():
@@ -44,6 +48,25 @@ class DownloadQueue:
                 )
         except Exception as ex:
             logger.warning("failed to save history: %s", ex)
+
+    def _load_queue(self):
+        if not self.queue_path.exists():
+            return
+        try:
+            data = json.loads(self.queue_path.read_text(encoding="utf-8"))
+            self.queue = [i if isinstance(i, dict) else {"url": i} for i in data if i]
+        except Exception:
+            self.queue = []
+
+    def _save_queue(self):
+        try:
+            with self._lock:
+                self.queue_path.write_text(
+                    json.dumps(self.queue, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+        except Exception as ex:
+            logger.warning("failed to save queue: %s", ex)
 
     def backfill_history_titles(self, progress_cb: Optional[Callable] = None) -> int:
         """Re-fetch titles for history entries that only have the URL as title.
@@ -97,6 +120,7 @@ class DownloadQueue:
                 item.update({k: v for k, v in meta.items() if v is not None})
             self.queue.append(item)
             logger.info(f"Added to queue: {url}")
+        self._save_queue()
 
     def update_meta(self, url: str, meta: dict) -> bool:
         """Update metadata of a pending queue item. Returns True if found."""
@@ -115,10 +139,12 @@ class DownloadQueue:
             if 0 <= index < len(self.queue):
                 removed = self.queue.pop(index)
                 logger.info(f"Removed from queue: {removed}")
+        self._save_queue()
 
     def clear(self) -> None:
         with self._lock:
             self.queue.clear()
+        self._save_queue()
 
     def start(self, category: str = "Uncategorized", quality: str = "best",
               audio_only: bool = False, is_playlist: bool = False,
@@ -154,7 +180,9 @@ class DownloadQueue:
                         break
                     item = self.queue.pop(0)
                     url = item if isinstance(item, str) else item.get("url")
-                    self.current = url
+                    self.active.append(url)
+                    self.current = self.active[0] if self.active else None
+                self._save_queue()
                 # Use pre-fetched meta if available, otherwise fetch now
                 meta = {"title": url}
                 if isinstance(item, dict):
@@ -250,10 +278,14 @@ class DownloadQueue:
                     self._save_history()
                     if self.on_progress:
                         self.on_progress(f"失敗: {e}", 0)
-            with self._lock:
-                self.running = False
-                self.current = None
-            if self.on_progress:
-                self.on_progress("佇列完成", 100)
+                finally:
+                    with self._lock:
+                        if url in self.active:
+                            self.active.remove(url)
+                        self.current = self.active[0] if self.active else None
+                        still = bool(self.active or self.queue or self.running)
+                    if not still and self.on_progress:
+                        self.on_progress("佇列完成", 100)
 
-        threading.Thread(target=worker, daemon=True).start()
+        for _ in range(self.workers):
+            threading.Thread(target=worker, daemon=True).start()
