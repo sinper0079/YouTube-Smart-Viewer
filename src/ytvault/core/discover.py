@@ -11,8 +11,10 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -231,13 +233,44 @@ def recent_to_items(recent: Iterable[dict]) -> List[PosterItem]:
 # fetching (yt-dlp metadata only)
 # --------------------------------------------------------------------------
 class Discoverer:
-    """Fetches poster listings with yt-dlp, with an in-memory cache."""
+    """Fetches poster listings with yt-dlp, with memory and disk cache."""
 
     def __init__(self, limit: int = 8, timeout: int = 12):
         self.limit = limit
         self.timeout = timeout
         self._cache: Dict[str, List[PosterItem]] = {}
         self._lock = threading.Lock()
+        self._disk = Path.home() / ".ytvault" / "discover_cache.json"
+        self._disk_ttl = 6 * 3600
+
+    def _disk_get(self, key: str) -> Optional[List[PosterItem]]:
+        try:
+            import json
+            data = json.loads(self._disk.read_text(encoding="utf-8"))
+            entry = data.get(key)
+            if not entry or time.time() - entry.get("t", 0) > self._disk_ttl:
+                return None
+            return [PosterItem(**i) for i in entry.get("items") or []]
+        except Exception:
+            return None
+
+    def _disk_put(self, key: str, items: List[PosterItem]) -> None:
+        try:
+            import json
+            from dataclasses import asdict
+            self._disk.parent.mkdir(parents=True, exist_ok=True)
+            data = {}
+            if self._disk.exists():
+                data = json.loads(self._disk.read_text(encoding="utf-8"))
+            data[key] = {"t": time.time(), "items": [asdict(i) for i in items]}
+            # Keep the file small
+            if len(data) > 80:
+                oldest = sorted(data, key=lambda k: data[k].get("t", 0))[:20]
+                for k in oldest:
+                    data.pop(k, None)
+            self._disk.write_text(json.dumps(data), encoding="utf-8")
+        except Exception:
+            logger.debug("discover disk cache write failed", exc_info=True)
 
     def _ydl(self, flat: bool, url: str = ""):
         import yt_dlp
@@ -279,6 +312,10 @@ class Discoverer:
         cached = self._cache.get(key)
         if cached is not None:
             return list(cached)
+        disk = self._disk_get(key)
+        if disk:
+            self._cache[key] = disk
+            return list(disk)
         if site == "bilibili":
             items = self._bilibili_search(query)
         else:
@@ -286,6 +323,7 @@ class Discoverer:
         if items:
             with self._lock:
                 self._cache[key] = list(items)
+            self._disk_put(key, items)
         return items
 
     def _youtube_search(self, query: str) -> List[PosterItem]:
