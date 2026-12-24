@@ -2213,16 +2213,25 @@ class YTVaultApp:
 
     # ------------------------------------------------------- settings
     def _build_settings_view(self) -> ft.Column:
+        from ytvault.core.platform import CAPABILITIES
         s = self.settings
         self.set_path = ft.TextField(
-            label="下載資料夾",
+            label="下載資料夾" + ("（手機固定用 App 資料夾）" if CAPABILITIES.is_mobile else ""),
             value=str(self.downloader.base_download_path),
             expand=True,
+            read_only=CAPABILITIES.is_mobile,
             on_change=self._on_path_changed,
         )
         self.set_cookie = ft.TextField(label="Cookies 檔案路徑", value=s.cookiefile or "", expand=True)
         self.login_status = ft.Text("")
-        login_btn = ELEVATED_BUTTON("從瀏覽器讀取登入", on_click=self._on_import_browser_cookies)
+        cookie_row = [self.set_cookie]
+        if CAPABILITIES.can_read_browser_cookies:
+            cookie_row.append(ELEVATED_BUTTON("從瀏覽器讀取登入", on_click=self._on_import_browser_cookies))
+        else:
+            self.login_status.value = "手機讀唔到瀏覽器 cookie，請貼 cookie 檔路徑"
+        tts_options = [ft.dropdown.Option("edge", "Edge-TTS")]
+        if CAPABILITIES.can_run_local_models:
+            tts_options.append(ft.dropdown.Option("qwen3", "Qwen3-TTS"))
         self.set_template = ft.TextField(label="輸出檔名模板", value=s.output_template, expand=True)
         self.set_sponsor = ft.TextField(label="SponsorBlock 移除", hint_text="例如 sponsor,intro,outro", value=s.sponsorblock)
         self.set_rate = ft.TextField(label="速度限制", hint_text="例如 2M", value=s.rate_limit, width=160)
@@ -2245,8 +2254,8 @@ class YTVaultApp:
         )
         self.set_tts = ft.Dropdown(
             label="TTS 引擎",
-            options=[ft.dropdown.Option("edge", "Edge-TTS"), ft.dropdown.Option("qwen3", "Qwen3-TTS")],
-            value=s.tts_engine if s.tts_engine in ("edge", "qwen3") else "edge",
+            options=tts_options,
+            value=s.tts_engine if any(o.key == s.tts_engine for o in tts_options) else "edge",
             width=200,
         )
         self.set_interests = ft.TextField(
@@ -2259,7 +2268,7 @@ class YTVaultApp:
         return ft.Column([
             ft.Text("設定", size=18, weight=ft.FontWeight.BOLD),
             ft.Row([self.set_path]),
-            ft.Row([self.set_cookie, login_btn]),
+            ft.Row(cookie_row),
             self.login_status,
             ft.Row([self.set_template]),
             ft.Row([self.set_sponsor, self.set_rate, self.set_fragments], wrap=True),
