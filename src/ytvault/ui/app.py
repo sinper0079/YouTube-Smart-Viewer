@@ -168,7 +168,9 @@ class YTVaultApp:
         self.page = page
         self.config = Config()
         self.settings: UserSettings = self.config.user_settings
-        base_path = Path(self.settings.base_download_path) if self.settings.base_download_path else self.config.base_download_path
+        from ytvault.core.platform import storage_root
+        preferred = self.settings.base_download_path or str(self.config.base_download_path)
+        base_path = storage_root(preferred)
 
         cookiefile = None
         cookie_str = self.settings.cookiefile or getattr(self.config, "cookies_path", "") or ""

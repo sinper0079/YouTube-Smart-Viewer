@@ -65,13 +65,47 @@ class Capabilities:
         return path
 
 
+def find_ffmpeg() -> str | None:
+    """PATH first, then a bundled Android binary under assets or app files."""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    candidates = []
+    assets = os.environ.get("FLET_ASSETS_DIR")
+    if assets:
+        candidates.append(Path(assets) / "bin" / "ffmpeg")
+    here = Path(__file__).resolve()
+    candidates.append(here.parents[3] / "assets" / "bin" / "ffmpeg")
+    candidates.append(_app_data_dir() / "bin" / "ffmpeg")
+    for path in candidates:
+        if path.is_file():
+            try:
+                path.chmod(0o755)
+            except Exception:
+                pass
+            return str(path)
+    return None
+
+
+def storage_root(preferred: str | None = None) -> Path:
+    """Desktop keeps the user path. Mobile always uses the app folder."""
+    caps = detect()
+    if caps.is_mobile or not preferred:
+        path = caps.data_dir / "Downloads"
+    else:
+        path = Path(preferred)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def detect() -> Capabilities:
     name = _platform_name()
     mobile = name in ("android", "ios")
+    ffmpeg = find_ffmpeg()
     return Capabilities(
         name=name,
         is_mobile=mobile,
-        has_ffmpeg=shutil.which("ffmpeg") is not None,
+        has_ffmpeg=ffmpeg is not None,
         has_deno=shutil.which("deno") is not None,
         can_read_browser_cookies=not mobile,
         can_run_local_models=not mobile,
