@@ -453,6 +453,17 @@ class Dubber:
                 segments = self.transcribe(audio, config)
             if not segments:
                 raise RuntimeError("語音辨識沒有產生任何文字")
+            # Long videos: keep only the requested window so a 2-hour file
+            # does not run STT/TTS on the whole thing at once.
+            limit = getattr(config, "max_seconds", None)
+            if limit:
+                segments = [s for s in segments if s.start < limit]
+                for s in segments:
+                    if s.end > limit:
+                        s.end = float(limit)
+                if not segments:
+                    raise RuntimeError("頭幾分鐘沒有可配音的內容")
+                self._progress(f"只處理頭 {limit // 60} 分鐘 ({len(segments)} 段)", 22)
             result.transcript = segments
 
             self._progress("翻譯中 (LLM)...", 40)

@@ -723,11 +723,12 @@ class YTVaultApp:
         dub_ring = ft.ProgressRing(visible=False, width=18, height=18)
         dub_bar = ft.ProgressBar(value=0, visible=False, width=160)
 
-        def start_dub(lang_code, lang_label):
+        def start_dub(lang_code, lang_label, max_seconds=None):
+            scope = f"頭 {max_seconds // 60} 分鐘" if max_seconds else "全片"
             dub_ring.visible = True
             dub_bar.visible = True
             dub_bar.value = 0
-            dub_status.value = f"準備轉做 {lang_label}..."
+            dub_status.value = f"準備轉做 {lang_label}（{scope}）..."
             self.page.update()
 
             def progress(message, percent):
@@ -746,6 +747,7 @@ class YTVaultApp:
                     cfg = DubbingConfig(
                         target_language=lang_code,
                         tts_engine=getattr(self.settings, "tts_engine", "edge") or "edge",
+                        max_seconds=max_seconds,
                     )
                     result = Dubber(self.downloader, progress_callback=progress).run_full_dub(source, cfg)
                     if getattr(result, "error", None):
@@ -764,12 +766,25 @@ class YTVaultApp:
             threading.Thread(target=work, daemon=True).start()
 
         def open_dub_menu(_e=None):
+            def pick(code, label):
+                def _do(e):
+                    _close_dialog(self.page, menu)
+                    scope = ft.AlertDialog(
+                        title=ft.Text(f"轉做 {label}"),
+                        content=ft.Text("長片建議先轉頭 5 分鐘試效果。"),
+                        actions=[
+                            ft.TextButton("頭 5 分鐘", on_click=lambda e: (
+                                _close_dialog(self.page, scope), start_dub(code, label, 300)
+                            )),
+                            ft.TextButton("全片", on_click=lambda e: (
+                                _close_dialog(self.page, scope), start_dub(code, label, None)
+                            )),
+                        ],
+                    )
+                    _open_dialog(self.page, scope)
+                return _do
             langs = [("yue", "廣東話"), ("en", "English"), ("zh", "普通話")]
-            items = []
-            for code, label in langs:
-                items.append(ft.TextButton(label, on_click=lambda e, c=code, l=label: (
-                    _close_dialog(self.page, menu), start_dub(c, l)
-                )))
+            items = [ft.TextButton(label, on_click=pick(code, label)) for code, label in langs]
             menu = ft.AlertDialog(
                 title=ft.Text("AI 轉音軌"),
                 content=ft.Column(items, tight=True),
@@ -963,11 +978,12 @@ class YTVaultApp:
         dub_ring = ft.ProgressRing(visible=False, width=18, height=18)
         dub_bar = ft.ProgressBar(value=0, visible=False, width=160)
 
-        def start_dub(lang_code, lang_label):
+        def start_dub(lang_code, lang_label, max_seconds=None):
+            scope = f"頭 {max_seconds // 60} 分鐘" if max_seconds else "全片"
             dub_ring.visible = True
             dub_bar.visible = True
             dub_bar.value = 0
-            dub_status.value = f"準備轉做 {lang_label}..."
+            dub_status.value = f"準備轉做 {lang_label}（{scope}）..."
             self.page.update()
 
             def progress(message, percent):
@@ -985,6 +1001,7 @@ class YTVaultApp:
                     cfg = DubbingConfig(
                         target_language=lang_code,
                         tts_engine=getattr(self.settings, "tts_engine", "edge") or "edge",
+                        max_seconds=max_seconds,
                     )
                     result = Dubber(self.downloader, progress_callback=progress).run_full_dub(url, cfg)
                     if getattr(result, "error", None):
@@ -1003,13 +1020,25 @@ class YTVaultApp:
             threading.Thread(target=work, daemon=True).start()
 
         def open_dub_menu(_e=None):
+            def pick(code, label):
+                def _do(e):
+                    _close_dialog(self.page, menu)
+                    scope = ft.AlertDialog(
+                        title=ft.Text(f"轉做 {label}"),
+                        content=ft.Text("長片建議先轉頭 5 分鐘試效果。"),
+                        actions=[
+                            ft.TextButton("頭 5 分鐘", on_click=lambda e: (
+                                _close_dialog(self.page, scope), start_dub(code, label, 300)
+                            )),
+                            ft.TextButton("全片", on_click=lambda e: (
+                                _close_dialog(self.page, scope), start_dub(code, label, None)
+                            )),
+                        ],
+                    )
+                    _open_dialog(self.page, scope)
+                return _do
             langs = [("yue", "廣東話"), ("en", "English"), ("zh", "普通話")]
-            items = [
-                ft.TextButton(label, on_click=lambda e, c=code, l=label: (
-                    _close_dialog(self.page, menu), start_dub(c, l)
-                ))
-                for code, label in langs
-            ]
+            items = [ft.TextButton(label, on_click=pick(code, label)) for code, label in langs]
             menu = ft.AlertDialog(title=ft.Text("AI 轉音軌"), content=ft.Column(items, tight=True))
             _open_dialog(self.page, menu)
 

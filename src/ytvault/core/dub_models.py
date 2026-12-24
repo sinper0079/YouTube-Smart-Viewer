@@ -32,6 +32,7 @@ class DubbingConfig:
     whisper_model: str = "base"            # tiny / base / small / medium / large-v3
     tts_voice: str = "en-US-AriaNeural"    # Edge-TTS voice
     tts_engine: str = "edge"                 # "edge" or "qwen3"
+    max_seconds: Optional[int] = None        # None = whole video; set to preview a long one
     voice_clone_ref_audio: Optional[Path] = None  # for Qwen3-TTS cloning
     voice_clone_ref_text: Optional[str] = None
     output_dir: Optional[Path] = None
