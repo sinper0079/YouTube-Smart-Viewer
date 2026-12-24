@@ -719,12 +719,73 @@ class YTVaultApp:
 
         sub_btn.on_click = open_sub_menu
 
+        dub_status = ft.Text("")
+        dub_ring = ft.ProgressRing(visible=False, width=18, height=18)
+        dub_bar = ft.ProgressBar(value=0, visible=False, width=160)
+
+        def start_dub(lang_code, lang_label):
+            dub_ring.visible = True
+            dub_bar.visible = True
+            dub_bar.value = 0
+            dub_status.value = f"準備轉做 {lang_label}..."
+            self.page.update()
+
+            def progress(message, percent):
+                dub_status.value = f"{lang_label}: {message}"
+                dub_bar.value = max(0.0, min(1.0, (percent or 0) / 100.0))
+                try:
+                    self.page.update()
+                except Exception:
+                    pass
+
+            def work():
+                try:
+                    from ytvault.core.dubber import Dubber
+                    from ytvault.core.dub_models import DubbingConfig
+                    source = url or str(path)
+                    cfg = DubbingConfig(
+                        source_url=source,
+                        target_lang=lang_code,
+                        tts_engine=getattr(self.settings, "tts_engine", "edge") or "edge",
+                    )
+                    result = Dubber(self.downloader, progress_callback=progress).run(cfg)
+                    if getattr(result, "error", None):
+                        dub_status.value = f"失敗: {result.error}"
+                    else:
+                        dub_status.value = f"完成: {lang_label}"
+                        dub_bar.value = 1
+                        out = getattr(result, "output_path", None) or getattr(result, "audio_path", None)
+                        if out:
+                            _show_snack(self.page, f"已儲存: {out}")
+                except Exception as ex:
+                    dub_status.value = f"失敗: {ex}"
+                dub_ring.visible = False
+                self.page.update()
+
+            threading.Thread(target=work, daemon=True).start()
+
+        def open_dub_menu(_e=None):
+            langs = [("yue", "廣東話"), ("en", "English"), ("zh", "普通話")]
+            items = []
+            for code, label in langs:
+                items.append(ft.TextButton(label, on_click=lambda e, c=code, l=label: (
+                    _close_dialog(self.page, menu), start_dub(c, l)
+                )))
+            menu = ft.AlertDialog(
+                title=ft.Text("AI 轉音軌"),
+                content=ft.Column(items, tight=True),
+            )
+            _open_dialog(self.page, menu)
+
+        dub_btn = ft.TextButton("AI 轉音軌", icon=ICONS.RECORD_VOICE_OVER, on_click=open_dub_menu)
+
         dlg = ft.AlertDialog(
             modal=False,
             title=ft.Row([title_text, ft.Container(expand=True), info_text]),
-            content=body,
+            content=ft.Column([body, ft.Row([dub_ring, dub_status, dub_bar], spacing=8)], tight=True),
             actions=[
                 sub_btn,
+                dub_btn,
                 ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
             ],
             on_dismiss=close,
@@ -899,6 +960,62 @@ class YTVaultApp:
         self._player_state["body"] = body
         title_text = ft.Text(title or "播放", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
         state = {"video": None}
+        dub_status = ft.Text("")
+        dub_ring = ft.ProgressRing(visible=False, width=18, height=18)
+        dub_bar = ft.ProgressBar(value=0, visible=False, width=160)
+
+        def start_dub(lang_code, lang_label):
+            dub_ring.visible = True
+            dub_bar.visible = True
+            dub_bar.value = 0
+            dub_status.value = f"準備轉做 {lang_label}..."
+            self.page.update()
+
+            def progress(message, percent):
+                dub_status.value = f"{lang_label}: {message}"
+                dub_bar.value = max(0.0, min(1.0, (percent or 0) / 100.0))
+                try:
+                    self.page.update()
+                except Exception:
+                    pass
+
+            def work():
+                try:
+                    from ytvault.core.dubber import Dubber
+                    from ytvault.core.dub_models import DubbingConfig
+                    cfg = DubbingConfig(
+                        source_url=url,
+                        target_lang=lang_code,
+                        tts_engine=getattr(self.settings, "tts_engine", "edge") or "edge",
+                    )
+                    result = Dubber(self.downloader, progress_callback=progress).run(cfg)
+                    if getattr(result, "error", None):
+                        dub_status.value = f"失敗: {result.error}"
+                    else:
+                        dub_status.value = f"完成: {lang_label}"
+                        dub_bar.value = 1
+                        out = getattr(result, "output_path", None) or getattr(result, "audio_path", None)
+                        if out:
+                            _show_snack(self.page, f"已儲存: {out}")
+                except Exception as ex:
+                    dub_status.value = f"失敗: {ex}"
+                dub_ring.visible = False
+                self.page.update()
+
+            threading.Thread(target=work, daemon=True).start()
+
+        def open_dub_menu(_e=None):
+            langs = [("yue", "廣東話"), ("en", "English"), ("zh", "普通話")]
+            items = [
+                ft.TextButton(label, on_click=lambda e, c=code, l=label: (
+                    _close_dialog(self.page, menu), start_dub(c, l)
+                ))
+                for code, label in langs
+            ]
+            menu = ft.AlertDialog(title=ft.Text("AI 轉音軌"), content=ft.Column(items, tight=True))
+            _open_dialog(self.page, menu)
+
+        dub_btn = ft.TextButton("AI 轉音軌", icon=ICONS.RECORD_VOICE_OVER, on_click=open_dub_menu)
 
         def close(_e=None):
             _close_dialog(self.page, dlg)
@@ -907,11 +1024,12 @@ class YTVaultApp:
         dlg = ft.AlertDialog(
             modal=False,
             title=title_text,
-            content=body,
+            content=ft.Column([body, ft.Row([dub_ring, dub_status, dub_bar], spacing=8)], tight=True),
             actions=[
                 quality_menu,
                 sub_menu,
                 download_menu,
+                dub_btn,
                 ft.TextButton("加入佇列", icon=ICONS.QUEUE if hasattr(ICONS, "QUEUE") else ICONS.ADD, on_click=queue_this),
                 ft.TextButton("關閉", icon=ICONS.CLOSE, on_click=close),
             ],
@@ -1716,12 +1834,8 @@ class YTVaultApp:
         self.page.update()
 
     def _play_local(self, path: Path):
-        self.status_text.value = f"本地檔案: {path}"
-        try:
-            webbrowser.open(Path(path).as_uri())
-        except Exception:
-            pass
-        self.page.update()
+        """Play a downloaded file in the same in-app player, not an external app."""
+        self._play_local_in_player(path, title=path.stem)
 
     def _on_progress(self, progress):
         if progress.percent:
