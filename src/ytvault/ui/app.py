@@ -124,11 +124,11 @@ def _fetch_playback_subtitle(subs, cache_key: str, dest_dir: Optional[Path] = No
                 return p, lang
 
         langs = prefer_langs or ["zh-Hant", "zh-HK", "zh", "en"]
-        # One language at a time, with delay, to avoid 429
+        # One language at a time. On 429, stop — more requests in the same minute will fail.
         if url and downloader is not None:
             for i, lang in enumerate(langs):
                 if i > 0:
-                    time.sleep(1.2)
+                    time.sleep(1.5)
                 try:
                     files = downloader.download_subtitles(url, langs=[lang], out_dir=dest_dir)
                     for p in files:
@@ -138,9 +138,10 @@ def _fetch_playback_subtitle(subs, cache_key: str, dest_dir: Optional[Path] = No
                 except Exception as ex:
                     logger.warning("yt-dlp subtitle %s failed: %s", lang, ex)
                     if "429" in str(ex):
-                        time.sleep(2.0)
+                        logger.warning("subtitle rate limited; not trying more languages")
+                        return None
 
-        # Fallback: direct download, one at a time
+        # Fallback: direct download, one at a time. Skip if we already hit a rate limit above.
         for lang, ext, sub_url in _playback_subtitle_candidates(subs):
             dest = dest_dir / f"{safe_key}.{lang}.{ext}"
             try:

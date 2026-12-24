@@ -182,7 +182,10 @@ class YTDownloader:
         }
         if self.cookiefile and Path(self.cookiefile).exists():
             ydl_opts["cookiefile"] = str(self.cookiefile)
-        self._apply_settings(ydl_opts)
+        # Do not use the video download archive here — it skips subtitle-only runs
+        # for videos that were already downloaded.
+        ydl_opts["sleep_requests"] = 1.0
+        ydl_opts["retries"] = 3
         with YoutubeDL(ydl_opts) as ydl:
             ydl.download([url])
         # Collect newly written subtitle files
