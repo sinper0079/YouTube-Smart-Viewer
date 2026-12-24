@@ -20,3 +20,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.flet]
+org = "com.ytvault"
+product = "YTVault"
+description = "YouTube and Bilibili downloader, streamer and dubber"
+icon = "assets/ytvault.png"
+# flet build apk / flet build ipa pick this up automatically.

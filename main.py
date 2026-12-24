@@ -6,6 +6,7 @@ For Android build: flet build apk
 """
 
 import sys
+import os
 from pathlib import Path
 
 # Ensure src is in path for development
@@ -34,20 +35,22 @@ def _already_running() -> bool:
 
 
 if __name__ == "__main__":
-    if _already_running():
+    mobile = sys.platform in ("android", "ios") or (os.environ.get("FLET_PLATFORM") or "").lower() in ("android", "ios")
+    if not mobile and _already_running():
         print("YTVault 已經在執行。")
         sys.exit(0)
 
-    # Keep yt-dlp current — old builds cause 412 / extract failures
-    try:
-        import subprocess
-        subprocess.run(
-            [sys.executable, "-m", "pip", "install", "-q", "-U", "yt-dlp"],
-            timeout=60,
-            check=False,
-        )
-    except Exception:
-        pass
+    # Keep yt-dlp current on desktop. Skip on a phone: no reliable pip, and it slows launch.
+    if not mobile:
+        try:
+            import subprocess
+            subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-q", "-U", "yt-dlp"],
+                timeout=60,
+                check=False,
+            )
+        except Exception:
+            pass
 
     from ytvault.ui.app import main
     import flet as ft
