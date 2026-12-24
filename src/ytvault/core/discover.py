@@ -312,48 +312,110 @@ class Discoverer:
         return items
 
     def _bilibili_search(self, query: str) -> List[PosterItem]:
-        # bilisearch flat entries often only carry an av id/url.
-        # Resolve metadata per video, but keep a usable fallback so one failure
-        # does not empty the whole recommendation row.
-        with self._ydl(flat=True) as ydl:
-            info = ydl.extract_info(f"bilisearch{self.limit}:{query}", download=False)
-        entries = [e for e in (info or {}).get("entries") or [] if e and e.get("url")]
-
-        def resolve(e: dict) -> Optional[PosterItem]:
+        # Use Bilibili's search API. Flat yt-dlp search only returns an id,
+        # and resolving each page hits 412. The API returns title and thumbnail.
+        api_items = self._bilibili_api_search(query)
+        if api_items:
+            return api_items
+        # Fallback: yt-dlp flat search, keep whatever title/thumb we already have
+        try:
+            with self._ydl(flat=True) as ydl:
+                info = ydl.extract_info(f"bilisearch{self.limit}:{query}", download=False)
+            entries = [e for e in (info or {}).get("entries") or [] if e and e.get("url")]
+        except Exception:
+            logger.info("bilibili search failed", exc_info=True)
+            return []
+        items = []
+        for e in entries[: self.limit]:
             u = e.get("url") or ""
-            # Fallback from flat entry (title/id may still be present)
-            fallback = PosterItem(
+            items.append(PosterItem(
                 title=e.get("title") or e.get("id") or u,
                 url=u,
                 thumbnail=_best_thumb(e) or "",
                 channel=e.get("uploader") or "",
                 duration=e.get("duration"),
-                view_count=e.get("view_count"),
                 site="bilibili",
-            )
-            try:
-                with self._ydl(flat=False, url=u) as ydl:
-                    d = ydl.extract_info(u, download=False)
-                if d:
-                    thumb = d.get("thumbnail") or _best_thumb(d) or fallback.thumbnail
-                    if thumb and thumb.startswith("http://"):
-                        thumb = "https://" + thumb[len("http://"):]
-                    return PosterItem(
-                        title=d.get("title") or fallback.title,
-                        url=d.get("webpage_url") or u,
-                        thumbnail=thumb,
-                        channel=d.get("uploader") or fallback.channel,
-                        duration=d.get("duration") or fallback.duration,
-                        view_count=d.get("view_count") or fallback.view_count,
-                        site="bilibili",
-                    )
-            except Exception:
-                logger.debug("bilibili resolve failed, using fallback: %s", u, exc_info=True)
-            return fallback if fallback.url else None
+            ))
+        return items
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            resolved = list(pool.map(resolve, entries[: self.limit]))
-        return [r for r in resolved if r]
+    def _bilibili_api_search(self, query: str) -> List[PosterItem]:
+        import json
+        import urllib.parse
+        import urllib.request
+        from html import unescape
+        q = urllib.parse.quote(query)
+        url = (
+            "https://api.bilibili.com/x/web-interface/search/type"
+            f"?search_type=video&keyword={q}&page=1&page_size={self.limit}"
+        )
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Referer": "https://www.bilibili.com/",
+            "Origin": "https://www.bilibili.com",
+        }
+        try:
+            from ytvault.core.bili_cookies import bili_cookiefile
+            ck = bili_cookiefile()
+            if ck and ck.exists():
+                # buvid3=...; buvid4=...
+                cookies = []
+                for line in ck.read_text(encoding="utf-8").splitlines():
+                    if line.startswith("#") or not line.strip():
+                        continue
+                    parts = line.split("\t")
+                    if len(parts) >= 7:
+                        cookies.append(f"{parts[5]}={parts[6]}")
+                if cookies:
+                    headers["Cookie"] = "; ".join(cookies)
+        except Exception:
+            pass
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                data = json.loads(resp.read().decode())
+        except Exception:
+            logger.info("bilibili api search failed", exc_info=True)
+            return []
+        if data.get("code") not in (0, None):
+            return []
+        result = (data.get("data") or {}).get("result") or []
+        items: List[PosterItem] = []
+        for e in result:
+            if not isinstance(e, dict):
+                continue
+            bvid = e.get("bvid") or ""
+            aid = e.get("aid") or e.get("id")
+            page_url = f"https://www.bilibili.com/video/{bvid}" if bvid else (
+                f"https://www.bilibili.com/video/av{aid}" if aid else ""
+            )
+            if not page_url:
+                continue
+            title = unescape(re.sub(r"</?em[^>]*>", "", e.get("title") or "")).strip()
+            thumb = e.get("pic") or ""
+            if thumb.startswith("//"):
+                thumb = "https:" + thumb
+            elif thumb.startswith("http://"):
+                thumb = "https://" + thumb[len("http://"):]
+            duration = None
+            dur = e.get("duration")
+            if isinstance(dur, str) and ":" in dur:
+                parts = dur.split(":")
+                try:
+                    duration = sum(int(p) * 60 ** i for i, p in enumerate(reversed(parts)))
+                except ValueError:
+                    duration = None
+            items.append(PosterItem(
+                title=title or bvid or str(aid),
+                url=page_url,
+                thumbnail=thumb,
+                channel=e.get("author") or "",
+                duration=duration,
+                view_count=e.get("play"),
+                site="bilibili",
+            ))
+            if len(items) >= self.limit:
+                break
+        return items
 
     def channel(self, url: str, site: str = "youtube") -> List[PosterItem]:
         key = f"channel:{url}:{self.limit}"
