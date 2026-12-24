@@ -65,6 +65,12 @@ if __name__ == "__main__":
             page.title = "YTVault"
         except Exception:
             pass
+        if not mobile:
+            try:
+                from ytvault.core.tray import start_tray
+                start_tray(page, ICON)
+            except Exception:
+                pass
         main(page)
 
     run = getattr(ft, "run", None) or ft.app
